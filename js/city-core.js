@@ -28,6 +28,12 @@
   var BASE_H = 22;
   var FLOOR_H = 15;
   var MAX_LEVELS = 12;
+  // Impostazioni modificabili: fattore di crescita, dimensione palazzi, tema del cielo.
+  var GROWTH_MIN = 0.25;
+  var GROWTH_MAX = 5;
+  var SIZE_MIN = 0.6;
+  var SIZE_MAX = 1.5;
+  var DEFAULT_SETTINGS = { growth: 1, size: 1, theme: 'auto' };
   // Spazi tra i giorni: piccolo, per giorno vuoto, per lungo vuoto (compressi).
   var GAP_SMALL = 12;
   var GAP_DAY = 24;
@@ -141,11 +147,35 @@
     return { days: days, perRepo: perRepo, total: total };
   }
 
-  // Più commit in un giorno = palazzo più alto (da 2 piani per 1 commit fino a 12 piani).
-  function levelFor(count) {
+  // Più commit in un giorno = palazzo più alto.
+  // Piani = (1 + ceil(log2(commit + 1))) * fattore di crescita, tra 1 e MAX_LEVELS * GROWTH_MAX.
+  // Con il fattore normale (1): da 2 piani per 1 commit fino a 12 piani.
+  function levelFor(count, growth) {
     var c = Math.max(0, Number(count) || 0);
     if (c <= 0) return 0;
-    return Math.min(MAX_LEVELS, 1 + Math.ceil(Math.log2(c + 1)));
+    var g = Number(growth);
+    if (!isFinite(g) || g <= 0) g = 1;
+    g = Math.min(GROWTH_MAX, Math.max(GROWTH_MIN, g));
+    var base = 1 + Math.ceil(Math.log2(c + 1));
+    return Math.max(1, Math.min(MAX_LEVELS * GROWTH_MAX, Math.round(base * g)));
+  }
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  // Valida le impostazioni arrivate da localStorage o dall'interfaccia.
+  // Valori mancanti o non validi tornano ai valori normali; quelli fuori scala vengono limitati.
+  function normalizeSettings(raw) {
+    raw = raw && typeof raw === 'object' ? raw : {};
+    var g = raw.growth === undefined || raw.growth === null || raw.growth === '' ? NaN : Number(raw.growth);
+    if (!isFinite(g)) g = DEFAULT_SETTINGS.growth;
+    var s = raw.size === undefined || raw.size === null || raw.size === '' ? NaN : Number(raw.size);
+    if (!isFinite(s)) s = DEFAULT_SETTINGS.size;
+    var t = raw.theme === 'day' || raw.theme === 'night' ? raw.theme : 'auto';
+    return {
+      growth: Math.round(clamp(g, GROWTH_MIN, GROWTH_MAX) * 100) / 100,
+      size: Math.round(clamp(s, SIZE_MIN, SIZE_MAX) * 100) / 100,
+      theme: t
+    };
   }
 
   function heightForLevel(level) {
@@ -154,7 +184,18 @@
 
   // Dispone i palazzi in una linea del tempo: un blocco per ogni giorno con commit.
   // I giorni vuoti diventano piccoli spazi; i vuoti lunghi sono compressi.
-  function computeLayout(agg) {
+  // opts: { growth, size }. Con i valori normali (1, 1) il layout è quello di sempre.
+  function computeLayout(agg, opts) {
+    opts = opts || {};
+    var growth = opts.growth;
+    var size = Number(opts.size);
+    if (!isFinite(size) || size <= 0) size = 1;
+    size = clamp(size, SIZE_MIN, SIZE_MAX);
+    var bw = Math.max(14, Math.round(BUILDING_W * size));      // 32 con size 1
+    var slot = bw + Math.round((SLOT_W - BUILDING_W) * size);  // 38 con size 1
+    var pad = Math.max(4, Math.round(BLOCK_PAD * size));       // 8 con size 1
+    var depth = Math.round(DEPTH * size * 10) / 10;            // 30 con size 1
+    var lane = depth + 4;                                      // 34 con size 1
     var keys = agg && agg.days ? Object.keys(agg.days).sort() : [];
     var blocks = [];
     var x = 0;
@@ -169,20 +210,21 @@
         else x += GAP_LONG;
       }
       var repos = Object.keys(agg.days[key]).sort();
-      var width = BLOCK_PAD * 2 + repos.length * SLOT_W - (SLOT_W - BUILDING_W);
+      var width = pad * 2 + repos.length * slot - (slot - bw);
       var buildings = [];
       for (var j = 0; j < repos.length; j++) {
         var repo = repos[j];
         var count = agg.days[key][repo];
-        var level = levelFor(count);
+        var level = levelFor(count, growth);
         buildings.push({
           repo: repo,
           count: count,
           level: level,
           height: heightForLevel(level),
-          x: x + BLOCK_PAD + j * SLOT_W,
-          z: (j - (repos.length - 1) / 2) * LANE_W,
-          width: BUILDING_W
+          x: x + pad + j * slot,
+          z: (j - (repos.length - 1) / 2) * lane,
+          depth: depth,
+          width: bw
         });
       }
       blocks.push({ day: key, x: x, width: width, gapDays: gapDays, buildings: buildings });
@@ -287,6 +329,11 @@
     BASE_H: BASE_H,
     FLOOR_H: FLOOR_H,
     MAX_LEVELS: MAX_LEVELS,
+    GROWTH_MIN: GROWTH_MIN,
+    GROWTH_MAX: GROWTH_MAX,
+    SIZE_MIN: SIZE_MIN,
+    SIZE_MAX: SIZE_MAX,
+    DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     GAP_SMALL: GAP_SMALL,
     GAP_DAY: GAP_DAY,
     GAP_LONG: GAP_LONG,
@@ -301,6 +348,7 @@
     aggregate: aggregate,
     levelFor: levelFor,
     heightForLevel: heightForLevel,
+    normalizeSettings: normalizeSettings,
     computeLayout: computeLayout,
     streak: streak,
     stats: stats,
