@@ -66,7 +66,6 @@ favicon.svg                 icona
 scripts/build-data.mjs      rigenera data.json dall'API pubblica di GitHub
 scripts/check.mjs           controllo automatico (dati, logica, pagina, workflow)
 .github/workflows/update-data.yml   aggiorna data.json ogni ora
-.github/workflows/pages.yml         pubblica il sito su GitHub Pages
 ```
 
 ## Avvio in locale
@@ -95,14 +94,11 @@ Variabili opzionali per `scripts/build-data.mjs`:
 
 ## Pubblicazione su GitHub Pages
 
-1. La repo pubblica è `MrFranz2010/git-city`, branch `main`, con il sito nella cartella root.
-2. Il workflow `.github/workflows/pages.yml` parte a ogni push su `main` (e a mano con `workflow_dispatch`):
-   - esegue `node scripts/check.mjs`;
-   - configura GitHub Pages (con `enablement: true` prova anche ad attivarlo se non è attivo);
-   - carica la cartella root come artefatto e la pubblica con le azioni ufficiali `actions/configure-pages`, `actions/upload-pages-artifact`, `actions/deploy-pages`.
-3. In GitHub: **Settings → Pages → Source** deve essere **GitHub Actions** (lo imposta il workflow; in alternativa si può scegliere "Deploy from a branch" → `main` / `/ (root)`).
-4. L'indirizzo pubblico è `https://mrfranz2010.github.io/git-city/`.
-5. Non serve pubblicare a mano: ogni push su `main` (compresi gli aggiornamenti orari di `data.json`) ripubblica il sito; i nuovi commit compaiono comunque entro poco grazie agli eventi pubblici.
+1. La repo pubblica è `MrFranz2010/git-city`, branch `main`, con il sito nella cartella root (nessuna build).
+2. GitHub Pages è attivo con **Settings → Pages → Source: Deploy from a branch → `main` / `/ (root)`**. Così ogni push su `main` fa ripartire la pubblicazione del sito.
+3. L'indirizzo pubblico è `https://mrfranz2010.github.io/git-city/`.
+4. Per i nuovi commit non serve pubblicare a mano: la pagina legge `data.json` a ogni apertura (e lo rilegge ogni 5 minuti) e ascolta gli eventi pubblici ogni ~70 secondi. Gli aggiornamenti orari di `data.json` fatti dal bot non richiedono una nuova pubblicazione, perché la pagina legge il file aggiornato.
+5. Se in futuro si vuole pubblicare con GitHub Actions invece che dal branch, si può aggiungere un workflow con `actions/configure-pages` + `actions/upload-pages-artifact` + `actions/deploy-pages` e impostare Source = GitHub Actions.
 
 ## Controllo automatico
 
@@ -115,10 +111,10 @@ Verifica, senza dipendenze esterne:
 - **Dati** (`data.json`): utente, repo e commit presenti; ogni commit ha sha, repo nota, messaggio e data validi; nessun doppione; repo del sito esclusa; url coerenti.
 - **Logica** (`js/city-core.js`): più commit = palazzo più alto; unione e doppioni; eventi pubblici → commit; raggruppamento per giorno e repo; layout dei palazzi; streak (anche con oggi senza commit, buchi e record); statistiche sui dati veri; colori stabili per repo.
 - **Pagina**: file presenti, riferimenti CSS/JS, nessuna libreria esterna, lettura di `data.json`, polling degli eventi, cache `localStorage`, statistiche e pannelli, sintassi JavaScript valida.
-- **Workflow**: cron ogni ora, commit di `data.json`, azioni ufficiali di Pages e permessi.
+- **Workflow**: cron ogni ora, rigenerazione di `data.json` con token, commit e push dei dati.
 - **HTTP**: avvia un piccolo server locale e controlla che `/`, CSS, JS, `data.json` e favicon rispondano 200 con il contenuto giusto (e 404 per pagine inesistenti).
 
-Lo stesso controllo gira in GitHub Actions prima di aggiornare i dati e prima di pubblicare su Pages.
+Lo stesso controllo gira in GitHub Actions prima di ogni aggiornamento orario di `data.json`.
 
 ## Limiti noti
 
