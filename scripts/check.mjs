@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+// Controllo automatico di Git City: dati, logica, pagina statica e workflow.
+// Uso: node scripts/check.mjs   (nessuna dipendenza esterna)
+
+import { readFile, access, stat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+import path from 'node:path';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const USER = 'MrFranz2010';
+const require = createRequire(import.meta.url);
+const Core = require(path.join(ROOT, 'js', 'city-core.js'));
+
+let passed = 0;
+let failed = 0;
+
+function ok(cond, msg) {
+  if (cond) { passed++; console.log('  ok  ' + msg); }
+  else { failed++; console.error('  FAIL ' + msg); }
+}
+function section(name) { console.log('\n== ' + name); }
+function assertThrows(fn, msg) { let threw = false; try { fn(); } catch { threw = true; } ok(threw, msg); }
+async function exists(rel) { try { await access(path.join(ROOT, rel)); return true; } catch { return false; } }
+
+/* ---------------- 1. Dati ---------------- */
+section('Dati (data.json)');
+const data = JSON.parse(await readFile(path.join(ROOT, 'data.json'), 'utf8'));
+ok(data.user === USER, 'utente = ' + USER);
+ok(typeof data.generated_at === 'string' && !isNaN(Date.parse(data.generated_at)), 'generated_at valido');
+ok(Array.isArray(data.repos) && data.repos.length > 0, 'lista repo presente (' + data.repos.length + ')');
+ok(Array.isArray(data.commits) && data.commits.length > 0, 'lista commit presente (' + data.commits.length + ')');
+ok(data.commits.length >= data.repos.length, 'almeno un commit per repo');
+
+const repoNames = new Set(data.repos.map((r) => r.name));
+ok(repoNames.size === data.repos.length, 'nessuna repo duplicata');
+let badCommit = 0;
+let excluded = 0;
+let badUrl = 0;
+const shas = new Set();
+let duplicates = 0;
+for (const c of data.commits) {
+  if (!c || !/^[0-9a-f]{7,40}$/.test(String(c.sha))) badCommit++;
+  else if (shas.has(c.sha)) duplicates++;
+  else shas.add(c.sha);
+  if (!c || !repoNames.has(c.repo)) badCommit++;
+  if (!c || typeof c.message !== 'string' || c.message.trim() === '') badCommit++;
+  if (!c || isNaN(Date.parse(c.date))) badCommit++;
+  if (c && Core.isExcludedRepo(c.repo)) excluded++;
+  if (c && c.url && !String(c.url).startsWith('https://github.com/' + USER + '/')) badUrl++;
+}
+ok(badCommit === 0, 'ogni commit ha sha, repo nota, messaggio e data validi');
+ok(duplicates === 0, 'nessuno sha duplicato');
+ok(excluded === 0, 'la repo del sito (git-city) non è conteggiata');
+ok(badUrl === 0, 'gli url dei commit puntano a github.com/' + USER);
+ok(data.repos.every((r) => typeof r.name === 'string' && r.name.length > 0 && !Core.isExcludedRepo(r.name)), 'nomi repo validi');
+ok(data.commits.every((c) => typeof c.date === 'string' && !isNaN(Date.parse(c.date))), 'tutte le date sono ISO valide');
+
+/* ---------------- 2. Logica della città ---------------- */
+section('Regole della città (js/city-core.js)');
+
+// Più commit = palazzo più alto.
+ok(Core.levelFor(1) >= 2, '1 commit = almeno 2 piani');
+ok(Core.levelFor(2) > Core.levelFor(1), '2 commit > 1 commit');
+ok(Core.levelFor(5) > Core.levelFor(2), '5 commit > 2 commit');
+ok(Core.levelFor(20) > Core.levelFor(5), '20 commit > 5 commit');
+ok(Core.levelFor(500) <= Core.MAX_LEVELS, 'altezza massima rispettata');
+ok(Core.levelFor(0) === 0, '0 commit = nessun palazzo');
+let monotone = true;
+for (let n = 1; n < 400; n++) if (Core.levelFor(n + 1) < Core.levelFor(n)) monotone = false;
+ok(monotone, 'altezza mai decrescente al crescere dei commit');
+ok(Core.heightForLevel(Core.levelFor(4)) > Core.heightForLevel(Core.levelFor(1)), 'palazzo con più commit è più alto in pixel');
+
+// Unione, doppioni, esclusione di git-city.
+const merged = Core.mergeCommits(
+  [{ sha: 'aaa1111', repo: 'ai', message: 'uno', date: '2026-12-01T10:00:00Z' }],
+  [
+    { sha: 'aaa1111', repo: 'ai', message: 'duplicato', date: '2026-12-02T10:00:00Z' },
+    { sha: 'bbb2222', repo: 'git-city', message: 'sito', date: '2026-12-02T10:00:00Z' },
+    { sha: 'ccc3333', repo: 'palle', message: 'tre', date: '2026-12-03T10:00:00Z' },
+  ]
+);
+ok(merged.length === 2, 'doppioni uniti e repo git-city esclusa');
+ok(merged[0].sha === 'ccc3333', 'commit ordinati dal più recente');
+ok(merged[1].message === 'uno', 'in caso di doppione vince il dato di data.json');
+
+// Eventi pubblici -> commit.
+const events = [
+  { type: 'PushEvent', repo: { name: 'MrFranz2010/nokk-dock' }, created_at: '2026-12-19T10:00:00Z', payload: { commits: [{ sha: 'eee4444', message: 'dock: fix\n\ncorpo' }] } },
+  { type: 'PushEvent', repo: { name: 'MrFranz2010/git-city' }, created_at: '2026-12-19T10:00:00Z', payload: { commits: [{ sha: 'fff5555', message: 'sito' }] } },
+  { type: 'PushEvent', repo: { name: 'altroUtente/repo' }, created_at: '2026-12-19T10:00:00Z', payload: { commits: [{ sha: 'ggg6666', message: 'altro' }] } },
+  { type: 'WatchEvent', repo: { name: 'MrFranz2010/ai' }, created_at: '2026-12-19T10:00:00Z', payload: {} },
+];
+const fromEvents = Core.eventsToCommits(events, USER);
+ok(fromEvents.length === 1, 'dagli eventi pubblici conta solo il push nelle repo di Franz');
+ok(fromEvents[0].repo === 'nokk-dock' && fromEvents[0].message === 'dock: fix', 'messaggio sulla prima riga e repo corretto');
+ok(fromEvents[0].url === 'https://github.com/MrFranz2010/nokk-dock/commit/eee4444', 'url del commit costruito bene');
+
+// Aggregazione per giorno e repo.
+const sample = [
+  { sha: '1', repo: 'ai', message: 'a', date: new Date(2026, 11, 18, 10, 0).toISOString() },
+  { sha: '2', repo: 'ai', message: 'b', date: new Date(2026, 11, 18, 12, 0).toISOString() },
+  { sha: '3', repo: 'palle', message: 'c', date: new Date(2026, 11, 18, 13, 0).toISOString() },
+  { sha: '4', repo: 'palle', message: 'd', date: new Date(2026, 11, 19, 9, 0).toISOString() },
+];
+const agg = Core.aggregate(sample);
+ok(agg.days['2026-12-18'].ai === 2 && agg.days['2026-12-18'].palle === 1, 'commit raggruppati per giorno e repo');
+ok(agg.days['2026-12-19'].palle === 1 && agg.perRepo.palle === 2, 'totali per repo corretti');
+ok(agg.total === 4, 'totale commit corretto');
+
+// Layout: un blocco per giorno, un palazzo per repo attiva in quel giorno.
+const layout = Core.computeLayout(agg);
+ok(layout.blocks.length === 2, 'un blocco per ogni giorno con commit');
+ok(layout.blocks[0].buildings.length === 2, 'un palazzo per ogni repo attiva nel giorno');
+ok(layout.blocks[0].buildings.find((b) => b.repo === 'ai').height > layout.blocks[0].buildings.find((b) => b.repo === 'palle').height, 'nel giorno, chi ha più commit ha il palazzo più alto');
+let inside = true;
+for (const b of layout.blocks) for (const bd of b.buildings) if (bd.x < b.x || bd.x + bd.width > b.x + b.width) inside = false;
+ok(inside, 'tutti i palazzi stanno dentro il loro blocco');
+ok(layout.blocks[1].x > layout.blocks[0].x + layout.blocks[0].width, 'blocchi in ordine di tempo senza sovrapposizioni');
+ok(layout.totalWidth > 0, 'larghezza totale della città positiva');
+
+// Streak.
+ok(Core.streak({}, '2026-12-19').current === 0, 'nessun giorno = streak 0');
+ok(Core.streak({ '2026-12-17': {}, '2026-12-18': {}, '2026-12-19': {} }, '2026-12-19').current === 3, 'streak di 3 giorni fino a oggi');
+ok(Core.streak({ '2026-12-17': {}, '2026-12-18': {} }, '2026-12-19').current === 2, 'se oggi non c\'è ancora un commit la streak continua da ieri');
+ok(Core.streak({ '2026-12-16': {}, '2026-12-18': {} }, '2026-12-19').current === 1, 'con un buco ma un commit ieri la streak riparte da 1');
+ok(Core.streak({ '2026-12-15': {}, '2026-12-16': {} }, '2026-12-19').current === 0, 'se mancano oggi e ieri la streak attuale è 0');
+ok(Core.streak({ '2026-12-10': {}, '2026-12-11': {}, '2026-12-12': {}, '2026-12-15': {} }, '2026-12-19').longest === 3, 'record della streak calcolato bene');
+
+// Statistiche sui dati veri.
+const st = Core.stats(data.commits, '2026-12-19');
+ok(st.total === data.commits.length, 'commit totali = commit in data.json (' + st.total + ')');
+ok(st.activeRepos === data.repos.length, 'repo attive = repo con commit (' + st.activeRepos + ')');
+ok(st.topRepo && st.topRepoCount > 0 && st.perRepo[st.topRepo] === st.topRepoCount, 'repo più attiva: ' + st.topRepo + ' (' + st.topRepoCount + ')');
+ok(st.currentStreak >= 0 && st.longestStreak >= st.currentStreak, 'streak coerente (attuale ' + st.currentStreak + ', record ' + st.longestStreak + ')');
+ok(st.activeDays > 0 && st.firstDay <= st.lastDay, 'giorni attivi: ' + st.activeDays + ' dal ' + st.firstDay + ' al ' + st.lastDay);
+const realLayout = Core.computeLayout(Core.aggregate(data.commits));
+ok(realLayout.blocks.length === st.activeDays, 'palazzi/giorni nella città = giorni attivi');
+
+// Colori stabili e distinti per le repo.
+const repoList = [...new Set(data.commits.map((c) => c.repo))].sort();
+const colorSet = new Set(repoList.map((r) => Core.colorFor(r, repoList)));
+ok(colorSet.size === Math.min(repoList.length, Core.PALETTE.length), 'ogni repo ha un colore distinto');
+ok(Core.colorFor('ai', repoList) === Core.colorFor('ai', repoList), 'il colore di una repo non cambia');
+
+/* ---------------- 3. File della pagina ---------------- */
+section('File statici e riferimenti');
+const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
+const appJs = await readFile(path.join(ROOT, 'js', 'app.js'), 'utf8');
+const viewJs = await readFile(path.join(ROOT, 'js', 'city-view.js'), 'utf8');
+const css = await readFile(path.join(ROOT, 'css', 'style.css'), 'utf8');
+for (const f of ['index.html', 'css/style.css', 'js/city-core.js', 'js/app.js', 'js/city-view.js', 'data.json', 'favicon.svg', 'README.md']) {
+  ok(await exists(f), 'file presente: ' + f);
+}
+ok(/<html lang="it">/.test(html), 'pagina in italiano');
+ok(/<meta name="viewport"/.test(html), 'meta viewport per cellulare');
+ok(html.includes('href="css/style.css"'), 'index.html carica css/style.css');
+ok(html.includes('src="js/city-core.js"') && html.includes('src="js/app.js"') && html.includes('src="js/city-view.js"'), 'index.html carica i tre script');
+ok(!/https?:\/\/(cdn|unpkg|cdnjs|fonts\.googleapis)/i.test(html + css + appJs), 'nessuna libreria o font esterno pesante');
+ok(appJs.includes("fetch('data.json'"), 'app.js legge data.json');
+ok(appJs.includes('events/public'), 'app.js interroga gli eventi pubblici di GitHub');
+ok(appJs.includes('localStorage'), 'app.js usa localStorage come cache');
+ok(appJs.includes("'gitcity:v1:base'") && appJs.includes("'gitcity:v1:live'"), 'chiavi cache presenti');
+ok(css.includes('@media (max-width: 980px)') && css.includes('@media (max-width: 480px)'), 'stili responsive per cellulare');
+ok(html.includes('id="stat-commits"') && html.includes('id="stat-repos"') && html.includes('id="stat-streak"') && html.includes('id="stat-top"'), 'statistiche richieste presenti');
+ok(html.includes('id="details"') && html.includes('id="latest-list"'), 'pannello dettagli e ultimi commit presenti');
+ok(viewJs.includes('skyAt') && viewJs.includes('SKY_KEYS') && viewJs.includes('localStorage') === false, 'city-view.js disegna il cielo giorno/notte');
+ok(viewJs.includes('drawBuilding') && viewJs.includes('getContext'), 'city-view.js disegna i palazzi su canvas');
+ok(!/\bdata:\s*\[\s*\{[^\]]*"sha"/.test(appJs), 'nessun dato finto incorporato in app.js');
+
+// Sintassi JavaScript.
+for (const f of ['js/city-core.js', 'js/app.js', 'js/city-view.js', 'scripts/build-data.mjs', 'scripts/check.mjs']) {
+  let syntaxOk = true;
+  try { execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' }); } catch { syntaxOk = false; }
+  ok(syntaxOk, 'sintassi JS valida: ' + f);
+}
+
+/* ---------------- 4. Workflow GitHub ---------------- */
+section('Workflow GitHub (.github/workflows)');
+const updateYml = await readFile(path.join(ROOT, '.github/workflows/update-data.yml'), 'utf8');
+const pagesYml = await readFile(path.join(ROOT, '.github/workflows/pages.yml'), 'utf8');
+ok(/schedule:/.test(updateYml) && /cron:\s*['"]\d+ \* \* \* \*['"]/.test(updateYml), 'update-data.yml gira ogni ora (cron)');
+ok(updateYml.includes('scripts/build-data.mjs') && updateYml.includes('GITHUB_TOKEN'), 'update-data.yml rigenera data.json con token');
+ok(/contents:\s*write/.test(updateYml), 'update-data.yml può fare commit di data.json');
+ok(updateYml.includes('git push'), 'update-data.yml pubblica data.json aggiornato');
+ok(/on:/.test(pagesYml) && /branches:\s*\[?\s*main/.test(pagesYml), 'pages.yml parte da main');
+ok(pagesYml.includes('actions/configure-pages') && pagesYml.includes('actions/upload-pages-artifact') && pagesYml.includes('actions/deploy-pages'), 'pages.yml usa le azioni ufficiali di Pages');
+ok(/pages:\s*write/.test(pagesYml) && /id-token:\s*write/.test(pagesYml), 'pages.yml ha i permessi per Pages');
+ok(pagesYml.includes('node scripts/check.mjs'), 'pages.yml esegue il controllo prima di pubblicare');
+
+/* ---------------- 5. Pagina servita via HTTP ---------------- */
+section('Pagina servita in locale (HTTP)');
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/markdown; charset=utf-8' };
+const server = http.createServer(async (req, res) => {
+  try {
+    const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+    const file = path.resolve(ROOT, rel);
+    if (!file.startsWith(ROOT + path.sep) && file !== ROOT) { res.writeHead(403); res.end('no'); return; }
+    const info = await stat(file).catch(() => null);
+    if (!info || !info.isFile()) { res.writeHead(404); res.end('not found'); return; }
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(500); res.end('error');
+  }
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+const baseUrl = 'http://127.0.0.1:' + port;
+try {
+  const checks = [
+    ['/', 'text/html', '<canvas id="city"'],
+    ['/css/style.css', 'text/css', '.city-viewport'],
+    ['/js/city-core.js', 'text/javascript', 'GitCityCore'],
+    ['/js/app.js', 'text/javascript', "events/public"],
+    ['/js/city-view.js', 'text/javascript', 'drawBuilding'],
+    ['/data.json', 'application/json', '"commits"'],
+    ['/favicon.svg', 'image/svg', '<svg'],
+  ];
+  for (const [p, mime, marker] of checks) {
+    const res = await fetch(baseUrl + p);
+    const text = await res.text();
+    ok(res.status === 200, 'GET ' + p + ' risponde 200');
+    ok((res.headers.get('content-type') || '').includes(mime), 'GET ' + p + ' ha tipo ' + mime);
+    ok(text.includes(marker), 'GET ' + p + ' contiene ' + JSON.stringify(marker));
+  }
+  const missing = await fetch(baseUrl + '/non-esiste.html');
+  ok(missing.status === 404, 'una pagina inesistente risponde 404');
+} finally {
+  server.close();
+}
+
+/* ---------------- Risultato ---------------- */
+console.log('\n' + passed + ' controlli superati, ' + failed + ' falliti.');
+if (failed > 0) { console.error('CONTROLLO FALLITO'); process.exit(1); }
+console.log('Tutti i controlli superati.');
