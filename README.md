@@ -59,7 +59,8 @@ In futuro si può aggiungere un token GitHub (per esempio tramite i Secret di Gi
 index.html                  pagina (struttura, pannelli, testi)
 css/style.css               stile e layout responsive
 js/city-core.js             logica pura condivisa: regole, altezze, layout, streak, colori
-js/app.js                   caricamento dati, polling eventi, cache, disegno canvas, pannelli
+js/app.js                   caricamento dati, polling eventi, cache, pannelli
+js/city-view.js             disegno canvas: skyline pixel art, cielo giorno/notte, cielo e nuvole
 data.json                   dati generati: repo e commit pubblici
 favicon.svg                 icona
 scripts/build-data.mjs      rigenera data.json dall'API pubblica di GitHub
