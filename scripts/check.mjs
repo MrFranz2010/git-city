@@ -22,7 +22,6 @@ function ok(cond, msg) {
   else { failed++; console.error('  FAIL ' + msg); }
 }
 function section(name) { console.log('\n== ' + name); }
-function assertThrows(fn, msg) { let threw = false; try { fn(); } catch { threw = true; } ok(threw, msg); }
 async function exists(rel) { try { await access(path.join(ROOT, rel)); return true; } catch { return false; } }
 
 /* ---------------- 1. Dati ---------------- */
@@ -180,15 +179,14 @@ for (const f of ['js/city-core.js', 'js/app.js', 'js/city-view.js', 'scripts/bui
 /* ---------------- 4. Workflow GitHub ---------------- */
 section('Workflow GitHub (.github/workflows)');
 const updateYml = await readFile(path.join(ROOT, '.github/workflows/update-data.yml'), 'utf8');
-const pagesYml = await readFile(path.join(ROOT, '.github/workflows/pages.yml'), 'utf8');
+const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
 ok(/schedule:/.test(updateYml) && /cron:\s*['"]\d+ \* \* \* \*['"]/.test(updateYml), 'update-data.yml gira ogni ora (cron)');
 ok(updateYml.includes('scripts/build-data.mjs') && updateYml.includes('GITHUB_TOKEN'), 'update-data.yml rigenera data.json con token');
 ok(/contents:\s*write/.test(updateYml), 'update-data.yml può fare commit di data.json');
-ok(updateYml.includes('git push'), 'update-data.yml pubblica data.json aggiornato');
-ok(/on:/.test(pagesYml) && /branches:\s*\[?\s*main/.test(pagesYml), 'pages.yml parte da main');
-ok(pagesYml.includes('actions/configure-pages') && pagesYml.includes('actions/upload-pages-artifact') && pagesYml.includes('actions/deploy-pages'), 'pages.yml usa le azioni ufficiali di Pages');
-ok(/pages:\s*write/.test(pagesYml) && /id-token:\s*write/.test(pagesYml), 'pages.yml ha i permessi per Pages');
-ok(pagesYml.includes('node scripts/check.mjs'), 'pages.yml esegue il controllo prima di pubblicare');
+ok(updateYml.includes('git add -A -- data.json') && updateYml.includes('git push'), 'update-data.yml salva e pubblica data.json anche se non tracciato');
+ok(/workflow_dispatch:/.test(updateYml), 'update-data.yml si può lanciare a mano');
+ok(readme.includes('main') && readme.includes('/ (root)') && readme.includes('mrfranz2010.github.io/git-city/'), 'README spiega Pages su main/root e il link pubblico');
+ok(readme.includes('commit privati') || readme.includes('Commit privati'), 'README parla dei commit privati e del token futuro');
 
 /* ---------------- 5. Pagina servita via HTTP ---------------- */
 section('Pagina servita in locale (HTTP)');
