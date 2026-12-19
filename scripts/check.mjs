@@ -74,6 +74,23 @@ ok(monotone, 'altezza mai decrescente al crescere dei commit');
 ok(Core.heightForLevel(Core.levelFor(4)) > Core.heightForLevel(Core.levelFor(1)), 'palazzo con più commit è più alto in pixel');
 
 // Unione, doppioni, esclusione di git-city.
+// Impostazioni: fattore di crescita, dimensione palazzi, validazione.
+ok(Core.levelFor(4, 1) === Core.levelFor(4), 'fattore 1 = valori normali');
+ok(Core.GROWTH_MIN === 0.25 && Core.GROWTH_MAX === 5 && Core.SIZE_MIN === 0.6 && Core.SIZE_MAX === 1.5, 'intervalli delle impostazioni (0.25–5 e 0.6–1.5)');
+ok(Core.DEFAULT_SETTINGS.growth === 1 && Core.DEFAULT_SETTINGS.size === 1 && Core.DEFAULT_SETTINGS.theme === 'auto', 'valori normali: fattore 1, dimensione 1, tema automatico');
+ok(Core.levelFor(10, 0.25) < Core.levelFor(10, 1) && Core.levelFor(10, 5) > Core.levelFor(10, 1), 'il fattore di crescita cambia i piani');
+ok(Core.heightForLevel(Core.levelFor(10, 5)) > Core.heightForLevel(Core.levelFor(10, 1)) * 2, 'fattore 5 = palazzi molto più alti (3D e numeri)');
+ok(Core.levelFor(10, 0.25) >= 1 && Core.levelFor(100000, 5) <= Core.MAX_LEVELS * Core.GROWTH_MAX, 'piani sempre tra 1 e il massimo (60)');
+ok(Core.levelFor(1, 0.25) === 1 && Core.levelFor(1, 5) === 10, 'esempi: 1 commit = 1 piano a 0.25, 10 piani a 5');
+const nsDefault = Core.normalizeSettings({});
+ok(nsDefault.growth === 1 && nsDefault.size === 1 && nsDefault.theme === 'auto', 'impostazioni mancanti o vuote = valori normali');
+ok(Core.normalizeSettings(null).growth === 1, 'impostazioni nulle = valori normali');
+ok(Core.normalizeSettings({ growth: 99, size: 99, theme: 'xyz' }).growth === 5 && Core.normalizeSettings({ size: 99 }).size === 1.5 && Core.normalizeSettings({ theme: 'xyz' }).theme === 'auto', 'valori fuori scala limitati al massimo');
+ok(Core.normalizeSettings({ growth: 0.01, size: 0.01 }).growth === 0.25 && Core.normalizeSettings({ size: 0.01 }).size === 0.6, 'valori fuori scala limitati al minimo');
+const ns = Core.normalizeSettings({ growth: '2.5', size: 1.25, theme: 'night' });
+ok(ns.growth === 2.5 && ns.size === 1.25 && ns.theme === 'night', 'impostazioni valide accettate (anche da testo)');
+ok(Core.normalizeSettings({ growth: 'abc', size: null }).growth === 1 && Core.normalizeSettings({ size: null }).size === 1, 'impostazioni non numeriche = valori normali');
+
 const merged = Core.mergeCommits(
   [{ sha: 'aaa1111', repo: 'ai', message: 'uno', date: '2026-12-01T10:00:00Z' }],
   [
@@ -124,6 +141,13 @@ ok(Core.DEPTH === 30 && Core.LANE_W === 34, 'corsie e profondità 3D definite');
 const laneZ = layout.blocks[0].buildings.map((b) => b.z).sort((a, b) => a - b);
 ok(laneZ.length === 2 && Math.abs(laneZ[0] + 17) < 1e-9 && Math.abs(laneZ[1] - 17) < 1e-9, 'palazzi su corsie diverse in profondità (z = -17, +17)');
 ok(layout.blocks.every((b) => b.buildings.every((bd) => typeof bd.z === 'number')), 'ogni palazzo ha una posizione z');
+const tallLayout = Core.computeLayout(agg, { growth: 5, size: 1 });
+ok(tallLayout.blocks[0].buildings[0].height > layout.blocks[0].buildings[0].height * 2, 'layout con fattore 5: palazzi molto più alti');
+ok(tallLayout.blocks[0].buildings[0].level > layout.blocks[0].buildings[0].level, 'layout con fattore 5: più piani mostrati');
+const bigLayout = Core.computeLayout(agg, { growth: 1, size: 1.4 });
+ok(bigLayout.blocks[0].buildings[0].width > layout.blocks[0].buildings[0].width && bigLayout.blocks[0].buildings[0].depth > layout.blocks[0].buildings[0].depth, 'dimensione palazzi: palazzi più larghi e profondi');
+ok(bigLayout.totalWidth > layout.totalWidth, 'dimensione palazzi: città più distesa');
+ok(bigLayout.blocks[0].buildings[0].height === layout.blocks[0].buildings[0].height, 'dimensione palazzi non cambia l\'altezza');
 
 // Streak.
 ok(Core.streak({}, '2026-12-19').current === 0, 'nessun giorno = streak 0');
@@ -156,14 +180,26 @@ const appJs = await readFile(path.join(ROOT, 'js', 'app.js'), 'utf8');
 const viewJs = await readFile(path.join(ROOT, 'js', 'city-view.js'), 'utf8');
 const controlsJs = await readFile(path.join(ROOT, 'js', 'city-controls.js'), 'utf8');
 const filterJs = await readFile(path.join(ROOT, 'js', 'repo-filter.js'), 'utf8');
+const settingsJs = await readFile(path.join(ROOT, 'js', 'settings.js'), 'utf8');
+const coreJs = await readFile(path.join(ROOT, 'js', 'city-core.js'), 'utf8');
+const buildJs = await readFile(path.join(ROOT, 'scripts', 'build-data.mjs'), 'utf8');
 const css = await readFile(path.join(ROOT, 'css', 'style.css'), 'utf8');
-for (const f of ['index.html', 'css/style.css', 'js/city-core.js', 'js/app.js', 'js/city-view.js', 'js/city-controls.js', 'js/repo-filter.js', 'data.json', 'favicon.svg', 'README.md']) {
+for (const f of ['index.html', 'css/style.css', 'js/city-core.js', 'js/app.js', 'js/city-view.js', 'js/city-controls.js', 'js/repo-filter.js', 'js/settings.js', 'data.json', 'favicon.svg', 'README.md']) {
   ok(await exists(f), 'file presente: ' + f);
 }
 ok(/<html lang="it">/.test(html), 'pagina in italiano');
 ok(/<meta name="viewport"/.test(html), 'meta viewport per cellulare');
 ok(html.includes('href="css/style.css"'), 'index.html carica css/style.css');
-ok(html.includes('src="js/city-core.js"') && html.includes('src="js/app.js"') && html.includes('src="js/city-view.js"') && html.includes('src="js/city-controls.js"') && html.includes('src="js/repo-filter.js"'), 'index.html carica i cinque script');
+ok(html.includes('src="js/city-core.js"') && html.includes('src="js/app.js"') && html.includes('src="js/city-view.js"') && html.includes('src="js/city-controls.js"') && html.includes('src="js/repo-filter.js"') && html.includes('src="js/settings.js"'), 'index.html carica i sei script');
+ok(html.includes('id="btn-settings"') && html.includes('id="settings-panel"') && html.includes('role="dialog"'), 'pulsante in alto e pannello Impostazioni presenti');
+ok(html.includes('id="set-growth"') && html.includes('id="set-growth-num"') && html.includes('min="0.25"') && html.includes('max="5"'), 'controlli del fattore di crescita (0.25–5) presenti');
+ok(html.includes('id="set-size"') && html.includes('id="set-size-num"') && html.includes('id="set-size" min="0.6" max="1.5"'), 'controllo della dimensione dei palazzi presente');
+ok(html.includes('id="theme-auto"') && html.includes('id="theme-day"') && html.includes('id="theme-night"'), 'scelta del tema automatico/giorno/notte presente');
+ok(html.includes('id="settings-reset"') && /id="settings-reset"[^>]*>Valori normali</.test(html), 'pulsante Valori normali presente');
+ok(appJs.includes("'gitcity:v1:settings'") && appJs.includes('applySettings') && appJs.includes('normalizeSettings'), 'app.js salva e valida le impostazioni in localStorage');
+ok(settingsJs.includes('set-growth') && settingsJs.includes('set-size') && settingsJs.includes('applySettings') && settingsJs.includes("'night'"), 'settings.js collega i controlli alle impostazioni');
+ok(viewJs.includes("'day'") && viewJs.includes("'night'") && viewJs.includes('settings.theme'), 'city-view.js applica il tema giorno/notte fisso');
+ok(css.includes('.settings-backdrop') && css.includes('.settings-panel') && css.includes('.setting-row'), 'stili del pannello Impostazioni presenti');
 ok(html.includes('id="city-range"') && html.includes('id="btn-rotate"') && !html.includes('id="legend"'), 'controlli 3D presenti e vecchia legenda rimossa');
 ok(html.includes('id="repo-picker"') && html.includes('id="repos-all"') && html.includes('id="repos-none"'), 'pannello scelta repo presente');
 ok(!/https?:\/\/(cdn|unpkg|cdnjs|fonts\.googleapis)/i.test(html + css + appJs), 'nessuna libreria o font esterno pesante');
@@ -179,9 +215,14 @@ ok(viewJs.includes('makeCamera') && viewJs.includes('toCam') && viewJs.includes(
 ok(controlsJs.includes('pointerdown') && controlsJs.includes('wheel') && controlsJs.includes('pointerup') && controlsJs.includes('localStorage') === false, 'city-controls.js: trascina, zoom e clic senza librerie');
 ok(filterJs.includes('hiddenRepos') && filterJs.includes('saveHidden') && filterJs.includes('repo-picker'), 'repo-filter.js gestisce la scelta delle repo');
 ok(!/\bdata:\s*\[\s*\{[^\]]*"sha"/.test(appJs), 'nessun dato finto incorporato in app.js');
+// Tutti gli autori contano: nessun filtro per autore nei dati e nella logica.
+const buildCode = buildJs.replace(/^\s*\/\/.*$/gm, '');
+ok(!/author\s*[=:]/.test(buildCode) && buildJs.includes('/commits?per_page=100'), 'build-data.mjs non filtra per autore (conta anche agenti e collaboratori)');
+ok(buildJs.includes('ogni commit a una mia repo'), 'build-data.mjs dichiara la regola: ogni commit a una mia repo');
+ok(!/\bauthor\b\s*[!=]==?/.test(appJs + coreJs), 'app.js e city-core.js non filtrano i commit per autore');
 
 // Sintassi JavaScript.
-for (const f of ['js/city-core.js', 'js/app.js', 'js/city-view.js', 'js/city-controls.js', 'js/repo-filter.js', 'scripts/build-data.mjs', 'scripts/check.mjs']) {
+for (const f of ['js/city-core.js', 'js/app.js', 'js/city-view.js', 'js/city-controls.js', 'js/repo-filter.js', 'js/settings.js', 'scripts/build-data.mjs', 'scripts/check.mjs']) {
   let syntaxOk = true;
   try { execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' }); } catch { syntaxOk = false; }
   ok(syntaxOk, 'sintassi JS valida: ' + f);
@@ -199,6 +240,8 @@ ok(/workflow_dispatch:/.test(updateYml), 'update-data.yml si può lanciare a man
 ok(readme.includes('main') && readme.includes('/ (root)') && readme.includes('mrfranz2010.github.io/git-city/'), 'README spiega Pages su main/root e il link pubblico');
 ok(readme.includes('commit privati') || readme.includes('Commit privati'), 'README parla dei commit privati e del token futuro');
 ok(readme.includes('3D') && readme.includes('gitcity:v1:hidden'), 'README spiega la vista 3D e la scelta delle repo');
+ok(readme.includes('Impostazioni') && readme.includes('Fattore di crescita') && readme.includes('gitcity:v1:settings') && readme.includes('Valori normali'), 'README spiega il pannello Impostazioni e il salvataggio');
+ok(/tutti gli autori/i.test(readme), 'README conferma che contano i commit di tutti gli autori (agenti compresi)');
 
 /* ---------------- 5. Pagina servita via HTTP ---------------- */
 section('Pagina servita in locale (HTTP)');
@@ -230,6 +273,7 @@ try {
     ['/js/city-view.js', 'text/javascript', 'drawBox'],
     ['/js/city-controls.js', 'text/javascript', 'pointerdown'],
     ['/js/repo-filter.js', 'text/javascript', 'hiddenRepos'],
+    ['/js/settings.js', 'text/javascript', 'set-growth'],
     ['/data.json', 'application/json', '"commits"'],
     ['/favicon.svg', 'image/svg', '<svg'],
   ];
