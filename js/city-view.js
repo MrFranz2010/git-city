@@ -1,6 +1,7 @@
 /*
- * Git City — disegno della città su canvas (skyline pixel art, cielo giorno/notte).
- * Usa lo stato condiviso window.GitCity creato da js/app.js.
+ * Git City — disegno 3D della città su canvas (prospettiva, camera orbitale).
+ * Nessuna libreria: proiezione, ordinamento per profondità e facce calcolati qui.
+ * I controlli (ruota, zoom, clic, timeline) sono in js/city-controls.js.
  */
 (function () {
   'use strict';
@@ -11,11 +12,58 @@
   var state = G.state;
   var els = G.els;
   var MARGIN = G.MARGIN;
-  var GROUND_H = G.GROUND_H;
   var FRESH_MS = G.FRESH_MS;
-  var MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
   var MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  var MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+  var FOV = 50 * Math.PI / 180;
+  var NEAR = 6;
+  var DEPTH = Core.DEPTH || 30;
+  var LIT = [255, 224, 138];
   var ctx = null;
+  // Camera condivisa con js/city-controls.js (stesso oggetto, modificato dai controlli).
+  var cam = { yaw: -0.5, pitch: 0.4, dist: 560, tx: 0, txTarget: 0 };
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  /* ======================= Colori e poligoni ======================= */
+
+  function rgb(c, a) {
+    var r = Math.round(c[0]), g = Math.round(c[1]), b = Math.round(c[2]);
+    return a === undefined ? 'rgb(' + r + ',' + g + ',' + b + ')' : 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  }
+  function hexToRgb(hex) {
+    var h = String(hex).replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
+  }
+  function shade(c, f) { return [Math.min(255, c[0] * f), Math.min(255, c[1] * f), Math.min(255, c[2] * f)]; }
+  function mixCol(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+
+  function fillPoly(c, flat, style) {
+    if (!flat || flat.length < 6) return;
+    c.beginPath();
+    c.moveTo(flat[0], flat[1]);
+    for (var i = 2; i < flat.length; i += 2) c.lineTo(flat[i], flat[i + 1]);
+    c.closePath();
+    c.fillStyle = style;
+    c.fill();
+  }
+  function strokePoly(c, flat) {
+    if (!flat || flat.length < 6) return;
+    c.beginPath();
+    c.moveTo(flat[0], flat[1]);
+    for (var i = 2; i < flat.length; i += 2) c.lineTo(flat[i], flat[i + 1]);
+    c.closePath();
+    c.stroke();
+  }
+  function inPoly(x, y, flat) {
+    var inside = false;
+    for (var i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) {
+      var xi = flat[i], yi = flat[i + 1], xj = flat[j], yj = flat[j + 1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
 
   /* ======================= Cielo (giorno/notte) ======================= */
 
@@ -31,13 +79,12 @@
   ];
 
   function skyAt(hour) {
-    var a = SKY_KEYS[0];
-    var b = SKY_KEYS[SKY_KEYS.length - 1];
+    var a = SKY_KEYS[0], b = SKY_KEYS[SKY_KEYS.length - 1];
     for (var i = 0; i < SKY_KEYS.length - 1; i++) {
       if (hour >= SKY_KEYS[i].h && hour <= SKY_KEYS[i + 1].h) { a = SKY_KEYS[i]; b = SKY_KEYS[i + 1]; break; }
     }
     var span = b.h - a.h || 1;
-    var t = Math.min(1, Math.max(0, (hour - a.h) / span));
+    var t = clamp((hour - a.h) / span, 0, 1);
     function mix(k) {
       if (typeof a[k] === 'number') return a[k] + (b[k] - a[k]) * t;
       return [0, 1, 2].map(function (i) { return a[k][i] + (b[k][i] - a[k][i]) * t; });
@@ -48,101 +95,39 @@
     };
   }
 
-  function rgb(c, a) {
-    var r = Math.round(c[0]), g = Math.round(c[1]), b = Math.round(c[2]);
-    return a === undefined ? 'rgb(' + r + ',' + g + ',' + b + ')' : 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
-  }
-
-  function hexToRgb(hex) {
-    var h = String(hex).replace('#', '');
-    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-    return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
-  }
-
-  function shade(c, f) {
-    return [Math.min(255, Math.round(c[0] * f)), Math.min(255, Math.round(c[1] * f)), Math.min(255, Math.round(c[2] * f))];
-  }
-
-  /* ======================= Disegno ======================= */
-
   var STARS = [];
   (function () {
     for (var i = 0; i < 70; i++) {
       STARS.push({ fx: (i * 0.61803398875 + 0.13) % 1, fy: ((i * 0.38196601125 + 0.05) % 1) * 0.6, size: i % 5 === 0 ? 3 : 2, ph: (i * 1.7) % 6.28, sp: 0.6 + ((i * 7) % 10) / 5 });
     }
   })();
-
   var CLOUDS = [];
   (function () {
     for (var i = 0; i < 6; i++) {
-      CLOUDS.push({ x0: i * 260 + 60, y: 34 + ((i * 53) % 88), s: 0.8 + ((i * 37) % 10) / 14, v: 5 + ((i * 29) % 9) });
+      CLOUDS.push({ x0: i * 190 + 40, y: 26 + ((i * 53) % 80), s: 0.8 + ((i * 37) % 10) / 14, v: 5 + ((i * 29) % 9) });
     }
   })();
 
-  function initView() {
-    ctx = els.canvas.getContext('2d');
-  }
-
-  function resizeCanvas() {
-    if (!els.viewport || !els.canvas) return;
-    var cssW = Math.max(240, els.viewport.clientWidth || window.innerWidth);
-    var cssH = window.innerWidth < 720 ? 380 : 470;
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    state.viewW = cssW;
-    state.viewH = cssH;
-    state.dpr = dpr;
-    els.canvas.style.width = cssW + 'px';
-    els.canvas.style.height = cssH + 'px';
-    els.canvas.width = Math.round(cssW * dpr);
-    els.canvas.height = Math.round(cssH * dpr);
-    state.groundY = cssH - GROUND_H;
-    var total = state.layout ? state.layout.totalWidth + MARGIN * 2 : 0;
-    state.worldW = Math.max(cssW, total);
-    els.world.style.width = state.worldW + 'px';
-    els.world.style.height = cssH + 'px';
-    rebuildHits();
-  }
-
-  function rebuildHits() {
-    state.hits = [];
-    if (!state.layout) return;
-    state.layout.blocks.forEach(function (block) {
-      block.buildings.forEach(function (b) {
-        state.hits.push({ x: MARGIN + b.x, y: state.groundY - b.height, w: b.width, h: b.height, day: block.day, repo: b.repo });
-      });
-    });
-  }
-
-  function hitAt(wx, wy) {
-    for (var i = state.hits.length - 1; i >= 0; i--) {
-      var h = state.hits[i];
-      if (wx >= h.x - 2 && wx <= h.x + h.w + 2 && wy >= h.y - 22 && wy <= h.y + h.h + 2) return h;
-    }
-    return null;
-  }
-
-  function drawStars(c, now, sky, viewW, viewH) {
+  function drawStars(c, now, sky, W, H) {
     for (var i = 0; i < STARS.length; i++) {
       var s = STARS[i];
       var tw = 0.55 + 0.45 * Math.abs(Math.sin(now / 1000 * s.sp + s.ph));
       c.fillStyle = 'rgba(255,255,255,' + (sky.stars * tw * 0.9).toFixed(3) + ')';
-      c.fillRect(Math.round(s.fx * viewW), Math.round(s.fy * viewH), s.size, s.size);
+      c.fillRect(Math.round(s.fx * W), Math.round(s.fy * H), s.size, s.size);
     }
   }
 
-  function drawSunMoon(c, hour, viewW, viewH) {
-    var baseY = viewH * 0.68;
-
-    // Sole: dalle 6 alle 18.6
+  function drawSunMoon(c, hour, W, H) {
+    var baseY = H * 0.62;
     var sunP = (hour - 6) / 12.6;
     if (sunP >= 0 && sunP <= 1) {
-      var sx = Math.round(viewW * (0.1 + 0.8 * sunP));
-      var sy = Math.round(baseY - Math.sin(sunP * Math.PI) * viewH * 0.52);
+      var sx = Math.round(W * (0.1 + 0.8 * sunP));
+      var sy = Math.round(baseY - Math.sin(sunP * Math.PI) * H * 0.5);
       var low = 1 - Math.sin(sunP * Math.PI);
       var col = [255, Math.round(231 - low * 70), Math.round(163 - low * 80)];
-      c.fillStyle = rgb(col, 0.22);
+      c.fillStyle = rgb(col, 0.2);
       c.beginPath(); c.arc(sx, sy, 26, 0, Math.PI * 2); c.fill();
-      c.fillStyle = rgb(col, 0.35);
+      c.fillStyle = rgb(col, 0.34);
       c.beginPath(); c.arc(sx, sy, 17, 0, Math.PI * 2); c.fill();
       c.fillStyle = rgb(col);
       c.fillRect(sx - 7, sy - 9, 14, 18);
@@ -150,13 +135,11 @@
       c.fillStyle = rgb(shade(col, 1.12));
       c.fillRect(sx - 5, sy - 7, 10, 4);
     }
-
-    // Luna: dalle 18.6 alle 6
     var moonH = (hour + 24 - 18.6) % 24;
     var moonP = moonH / 11.4;
     if (moonP >= 0 && moonP <= 1) {
-      var mx = Math.round(viewW * (0.1 + 0.8 * moonP));
-      var my = Math.round(baseY - Math.sin(moonP * Math.PI) * viewH * 0.52);
+      var mx = Math.round(W * (0.1 + 0.8 * moonP));
+      var my = Math.round(baseY - Math.sin(moonP * Math.PI) * H * 0.5);
       c.fillStyle = 'rgba(210,224,255,0.16)';
       c.beginPath(); c.arc(mx, my, 24, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#e9eeff';
@@ -169,15 +152,12 @@
     }
   }
 
-  function drawClouds(c, now, sky, sl, viewW) {
-    var span = state.worldW + 400;
+  function drawClouds(c, now, sky, W) {
+    var span = W + 300;
     for (var i = 0; i < CLOUDS.length; i++) {
       var cl = CLOUDS[i];
-      var wx = ((cl.x0 + now / 1000 * cl.v) % span) - 150;
-      var sx = Math.round(wx - sl);
-      if (sx < -120 || sx > viewW + 120) continue;
-      var w = Math.round(46 * cl.s);
-      var h = Math.round(10 * cl.s);
+      var sx = Math.round(((cl.x0 + now / 1000 * cl.v) % span) - 120);
+      var w = Math.round(46 * cl.s), h = Math.round(10 * cl.s);
       c.fillStyle = rgb(sky.cloud, sky.cloudA);
       c.fillRect(sx, cl.y, w, h);
       c.fillRect(Math.round(sx + w * 0.22), cl.y - Math.round(7 * cl.s), Math.round(w * 0.5), Math.round(7 * cl.s));
@@ -185,244 +165,274 @@
     }
   }
 
-  function drawFar(c, sky, sl, viewW, gt) {
-    var span1 = 58;
-    var from = Math.floor((sl - 60) / span1);
-    var to = Math.ceil((sl + viewW + 60) / span1);
-    var i, h, w;
-    for (i = Math.max(0, from); i <= to; i++) {
-      h = 30 + Math.floor(Core.hash01('f1' + i) * 62);
-      w = 44 - (i % 3) * 4;
-      c.fillStyle = rgb(sky.far);
-      c.fillRect(i * span1, gt - h, w, h);
-      if (i % 4 === 0) c.fillRect(i * span1 + 10, gt - h - 6, 8, 6);
+  /* ======================= Camera e proiezione 3D ======================= */
+
+  function makeCamera(W, H) {
+    var T = [cam.tx, 30, 0];
+    var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    var C = [T[0] + cam.dist * Math.sin(cam.yaw) * cp, T[1] + cam.dist * sp, T[2] + cam.dist * Math.cos(cam.yaw) * cp];
+    var fx = T[0] - C[0], fy = T[1] - C[1], fz = T[2] - C[2];
+    var fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
+    var rx = -fz, rz = fx;
+    var rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+    var ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+    return {
+      C: C, r: [rx, 0, rz], u: [ux, uy, uz], f: [fx, fy, fz],
+      focal: (H / 2) / Math.tan(FOV / 2), cx: W / 2, cy: H / 2, W: W, H: H
+    };
+  }
+  function toCam(K, x, y, z) {
+    var dx = x - K.C[0], dy = y - K.C[1], dz = z - K.C[2];
+    return [dx * K.r[0] + dz * K.r[2], dx * K.u[0] + dy * K.u[1] + dz * K.u[2], dx * K.f[0] + dy * K.f[1] + dz * K.f[2]];
+  }
+  function projectCam(K, v) { return [K.cx + K.focal * v[0] / v[2], K.cy - K.focal * v[1] / v[2]]; }
+  function projectPoint(K, x, y, z) {
+    var v = toCam(K, x, y, z);
+    if (v[2] < NEAR) return null;
+    var p = projectCam(K, v);
+    p.push(v[2]);
+    return p;
+  }
+  function clipNear(pts) {
+    var out = [], n = pts.length;
+    for (var i = 0; i < n; i++) {
+      var a = pts[i], b = pts[(i + 1) % n];
+      var ina = a[2] >= NEAR, inb = b[2] >= NEAR;
+      if (ina) out.push(a);
+      if (ina !== inb) {
+        var t = (NEAR - a[2]) / (b[2] - a[2]);
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, NEAR]);
+      }
     }
-    var span2 = 40;
-    from = Math.floor((sl - 60) / span2);
-    to = Math.ceil((sl + viewW + 60) / span2);
-    for (i = Math.max(0, from); i <= to; i++) {
-      h = 18 + Math.floor(Core.hash01('f2' + i) * 42);
-      c.fillStyle = rgb(sky.far2);
-      c.fillRect(i * span2 + 3, gt - h, 32, h);
-      if (sky.stars > 0.25) {
-        var dots = 2 + (i % 3);
-        for (var k = 0; k < dots; k++) {
-          if (Core.hash01('fw' + i + '_' + k) < sky.stars * 0.5) {
-            c.fillStyle = 'rgba(255,224,150,' + (0.25 + sky.stars * 0.3).toFixed(2) + ')';
-            c.fillRect(i * span2 + 8 + k * 8, gt - h + 8 + ((k * 7) % Math.max(8, h - 14)), 3, 3);
+    return out;
+  }
+  function polyScreen(K, ptsCam) {
+    var cl = clipNear(ptsCam);
+    if (cl.length < 3) return null;
+    var f = [];
+    for (var i = 0; i < cl.length; i++) { var p = projectCam(K, cl[i]); f.push(p[0], p[1]); }
+    return f;
+  }
+  function polyWorld(K, pts) {
+    var cp = [];
+    for (var i = 0; i < pts.length; i++) cp.push(toCam(K, pts[i][0], pts[i][1], pts[i][2]));
+    return polyScreen(K, cp);
+  }
+
+  /* ======================= Scena ======================= */
+
+  function drawGround(c, K, sky) {
+    var tx = cam.tx, span = cam.dist * 2.2 + 420;
+    var x0 = -500, x1 = tx + span;
+    fillPoly(c, polyWorld(K, [[x0, 0, -360], [x1, 0, -360], [x1, 0, 360], [x0, 0, 360]]), rgb(sky.ground));
+    fillPoly(c, polyWorld(K, [[x0, 0, -86], [x1, 0, -86], [x1, 0, 92], [x0, 0, 92]]), rgb(shade(sky.ground, 1.13)));
+    fillPoly(c, polyWorld(K, [[x0, 0, 100], [x1, 0, 100], [x1, 0, 128], [x0, 0, 128]]), rgb(shade(sky.ground, 1.3)));
+    fillPoly(c, polyWorld(K, [[x0, 0, 128], [x1, 0, 128], [x1, 0, 188], [x0, 0, 188]]), rgb(sky.road));
+    var step = 46, from = Math.floor((tx - span) / step) * step;
+    var dash = rgb(shade(sky.road, 1.9), 0.6);
+    for (var x = from; x < x1; x += step) {
+      fillPoly(c, polyWorld(K, [[x, 0.1, 155], [x + 20, 0.1, 155], [x + 20, 0.1, 161], [x, 0.1, 161]]), dash);
+    }
+  }
+
+  // Disegna un parallelepipedo (solo facce visibili) e restituisce i poligoni a schermo.
+  function drawBox(c, K, x0, x1, z0, z1, y0, y1, base, fog, fogAmt) {
+    var C = K.C, out = [];
+    var faces = [
+      [C[1] > y1, 1.24, [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]]],
+      [C[2] > z1, 1.0, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]],
+      [C[2] < z0, 0.62, [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]]],
+      [C[0] > x1, 0.84, [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]]],
+      [C[0] < x0, 0.7, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]]]
+    ];
+    for (var i = 0; i < faces.length; i++) {
+      var f = faces[i];
+      if (!f[0]) continue;
+      var p = polyWorld(K, f[2]);
+      if (!p) continue;
+      fillPoly(c, p, rgb(mixCol(shade(base, f[1]), fog, fogAmt)));
+      out.push(p);
+    }
+    return out;
+  }
+
+  function drawWindows(c, K, block, b, x0, x1, z0, z1, base, sky, now, fog, fogAmt) {
+    var C = K.C;
+    var darkCol = rgb(mixCol(shade(base, sky.lit > 0.3 ? 0.4 : 0.62), fog, fogAmt));
+    var litCol = rgb(mixCol(LIT, fog, fogAmt * 0.55));
+    for (var face = 0; face < 4; face++) {
+      var vis = face === 0 ? C[2] > z1 : face === 1 ? C[2] < z0 : face === 2 ? C[0] > x1 : C[0] < x0;
+      if (!vis) continue;
+      var horiz = face < 2;
+      for (var r = 0; r < b.level; r++) {
+        var y0 = 12 + r * Core.FLOOR_H, y1 = y0 + 6;
+        for (var q = 0; q < 3; q++) {
+          var seed = b.repo + '|' + block.day + '|' + r + '|' + face + '|' + q;
+          var rand = Core.hash01(seed);
+          var lit = rand < sky.lit;
+          if (lit && Core.hash01(seed + 'k') < 0.14) lit = Math.floor(now / 1500 + rand * 20) % 3 !== 0;
+          var a, bq, p;
+          if (horiz) {
+            a = x0 + 4 + q * 9; bq = a + 5;
+            p = face === 0 ? z1 + 0.6 : z0 - 0.6;
+            fillPoly(c, polyWorld(K, [[a, y0, p], [bq, y0, p], [bq, y1, p], [a, y1, p]]), lit ? litCol : darkCol);
+          } else {
+            a = z0 + 4 + q * 8; bq = a + 5;
+            p = face === 2 ? x1 + 0.6 : x0 - 0.6;
+            fillPoly(c, polyWorld(K, [[p, y0, a], [p, y0, bq], [p, y1, bq], [p, y1, a]]), lit ? litCol : darkCol);
           }
         }
       }
     }
   }
 
-  function drawBuilding(c, block, b, now, sky, gt) {
-    var x = Math.round(MARGIN + b.x);
-    var w = b.width;
-    var top = gt - b.height;
-    var col = state.colors[b.repo] || Core.colorFor(b.repo, state.sortedRepos);
-    var base = hexToRgb(col);
-    var side = shade(base, 0.68);
-    var dark = shade(base, 0.46);
-    var light = shade(base, 1.22);
-    var edge = shade(base, 0.32);
-    var faceW = w - 6;
+  function drawBuilding3D(c, K, block, b, now, sky) {
+    var x0 = MARGIN + b.x, x1 = x0 + b.width, zc = b.z || 0;
+    var z0 = zc - DEPTH / 2, z1 = zc + DEPTH / 2, h = b.height;
+    var cxw = (x0 + x1) / 2;
+    var cc0 = toCam(K, cxw, h / 2, zc);
+    if (cc0[2] < NEAR) return;
+    var fogAmt = clamp((cc0[2] - cam.dist * 1.25) / (cam.dist * 2.3), 0, 0.55);
+    var fog = sky.bottom;
+    var base = hexToRgb(state.colors[b.repo] || Core.colorFor(b.repo, state.sortedRepos));
     var sel = state.selected && state.selected.day === block.day && state.selected.repo === b.repo;
-    var hov = state.hover && state.hover.day === block.day && state.hover.repo === b.repo;
+
+    var body = drawBox(c, K, x0, x1, z0, z1, 0, h, base, fog, fogAmt);
+
+    if (K.focal * h / cc0[2] > 24) drawWindows(c, K, block, b, x0, x1, z0, z1, base, sky, now, fog, fogAmt);
+
+    if (b.level >= 3) drawBox(c, K, x0 + 9, x1 - 9, zc - 7, zc + 7, h, h + 6, shade(base, 0.92), fog, fogAmt);
+    if (b.level >= 9) drawBox(c, K, x0 + 2, x0 + 12, zc - 5, zc + 5, h, h + 13, shade(base, 0.8), fog, fogAmt);
+    if (b.level >= 6) {
+      drawBox(c, K, cxw - 1.2, cxw + 1.2, zc - 1.2, zc + 1.2, h, h + 32, shade(base, 0.55), fog, fogAmt);
+      var blink = Math.floor(now / 650 + b.x) % 2 === 0;
+      fillPoly(c, polyWorld(K, [[cxw - 2.4, h + 32, zc], [cxw + 2.4, h + 32, zc], [cxw + 2.4, h + 36, zc], [cxw - 2.4, h + 36, zc]]), blink ? '#ff6b6b' : rgb(shade(base, 0.4)));
+    }
 
     if (sel) {
-      var pulse = 0.3 + 0.16 * Math.sin(now / 260);
-      c.fillStyle = 'rgba(255,214,102,' + pulse.toFixed(3) + ')';
-      c.fillRect(x - 5, top - 6, w + 10, b.height + 6);
+      c.strokeStyle = 'rgba(255,214,102,' + (0.55 + 0.35 * Math.sin(now / 260)).toFixed(3) + ')';
+      c.lineWidth = 2;
+      for (var i = 0; i < body.length; i++) strokePoly(c, body[i]);
     }
 
-    // Corpo del palazzo: fronte, lato in ombra, bordo e luce sul tetto.
-    c.fillStyle = rgb(side);
-    c.fillRect(x, top, w, b.height);
-    c.fillStyle = rgb(base);
-    c.fillRect(x, top, faceW, b.height);
-    c.fillStyle = rgb(edge);
-    c.fillRect(x, top, 1, b.height);
-    c.fillStyle = rgb(light);
-    c.fillRect(x, top, faceW, 3);
-
-    // Linee dei piani.
-    for (var fl = 1; fl < b.level; fl++) {
-      c.fillStyle = rgb(shade(base, 0.86));
-      c.fillRect(x + 1, top + 3 + fl * Core.FLOOR_H - 3, faceW - 1, 1);
+    for (var j = 0; j < body.length; j++) {
+      state.hits3d.push({ poly: body[j], depth: cc0[2], day: block.day, repo: b.repo });
     }
 
-    // Finestre: 3 colonne per piano. Di notte se ne accendono di più.
-    for (var r = 0; r < b.level; r++) {
-      for (var colIdx = 0; colIdx < 3; colIdx++) {
-        var seed = b.repo + '|' + block.day + '|' + r + '|' + colIdx;
-        var rand = Core.hash01(seed);
-        var lit = rand < sky.lit;
-        if (lit && Core.hash01(seed + 'k') < 0.14) lit = Math.floor(now / 1500 + rand * 20) % 3 !== 0;
-        var wx = x + 4 + colIdx * 8;
-        var wy = gt - 18 - r * Core.FLOOR_H;
-        c.fillStyle = lit ? '#ffe08a' : rgb(shade(base, sky.lit > 0.3 ? 0.42 : 0.62));
-        c.fillRect(wx, wy, 4, 6);
-        if (lit) {
-          c.fillStyle = 'rgba(255,255,255,0.35)';
-          c.fillRect(wx, wy, 4, 1);
-        }
-      }
-    }
-
-    // Porta a pianterreno.
-    c.fillStyle = rgb(dark);
-    c.fillRect(x + 10, gt - 11, 6, 11);
-    if (sky.lit > 0.3) {
-      c.fillStyle = 'rgba(255,224,138,' + Math.min(0.85, sky.lit + 0.15).toFixed(2) + ')';
-      c.fillRect(x + 11, gt - 9, 4, 5);
-    }
-
-    // Tetto: terrazza (3+), antenna (6+), serbatoio (9+).
-    if (b.level >= 3) {
-      c.fillStyle = rgb(side);
-      c.fillRect(x + 7, top - 5, 14, 5);
-      c.fillStyle = rgb(light);
-      c.fillRect(x + 7, top - 5, 14, 2);
-    }
-    if (b.level >= 6) {
-      c.fillStyle = rgb(dark);
-      c.fillRect(x + 13, top - 18, 2, 14);
-      var blink = Math.floor(now / 650 + b.x) % 2 === 0;
-      c.fillStyle = blink ? '#ff6b6b' : rgb(shade(base, 0.4));
-      c.fillRect(x + 12, top - 21, 4, 4);
-    }
-    if (b.level >= 9) {
-      c.fillStyle = rgb(dark);
-      c.fillRect(x + 3, top - 8, 2, 8);
-      c.fillRect(x + 9, top - 8, 2, 8);
-      c.fillStyle = rgb(side);
-      c.fillRect(x + 2, top - 15, 10, 8);
-      c.fillStyle = rgb(light);
-      c.fillRect(x + 2, top - 15, 10, 2);
-    }
-
-    if (hov && !sel) {
-      c.strokeStyle = 'rgba(255,255,255,0.75)';
-      c.lineWidth = 1;
-      c.strokeRect(x - 1.5, top - 1.5, w + 3, b.height + 3);
-    }
-
-    // Scintille per i palazzi cresciuti di recente.
     var fb = state.freshBuildings[block.day + '|' + b.repo];
     if (fb && now - fb.t < FRESH_MS) {
-      var k = Math.max(0, (now - fb.t) / FRESH_MS);
-      for (var s = 0; s < 7; s++) {
-        var px = x + 4 + ((s * 13 + Math.floor(Core.hash01(b.repo + s) * 20)) % (w - 8));
-        var py = top - 10 - k * (36 + (s % 3) * 10) - (s % 2) * 4;
-        c.fillStyle = 'rgba(255,214,102,' + (1 - k).toFixed(3) + ')';
-        c.fillRect(px, Math.round(py), 3, 3);
+      var k = clamp((now - fb.t) / FRESH_MS, 0, 1);
+      var p = projectPoint(K, cxw, h + 28 - k * 16, zc);
+      if (p) {
+        var sc = K.focal / p[2];
+        for (var s = 0; s < 7; s++) {
+          var hx = Core.hash01(b.repo + s + block.day);
+          c.fillStyle = 'rgba(255,214,102,' + (1 - k).toFixed(3) + ')';
+          c.fillRect(Math.round(p[0] + (hx - 0.5) * 60 * sc - k * 12 * sc), Math.round(p[1] - k * 34 * sc - hx * 24 * sc), Math.max(2, Math.round(4 * sc)), Math.max(2, Math.round(4 * sc)));
+        }
+        c.font = '700 ' + Math.max(10, Math.round(14 * sc)) + 'px ' + MONO;
+        c.textAlign = 'center';
+        c.fillStyle = 'rgba(10,14,26,0.75)'; c.fillText('+' + fb.n, p[0] + 1, p[1] + 1);
+        c.fillStyle = '#ffd166'; c.fillText('+' + fb.n, p[0], p[1]);
       }
-      c.font = '700 11px ' + MONO;
-      c.textAlign = 'center';
-      c.textBaseline = 'alphabetic';
-      var ty = top - 26 - k * 14;
-      c.fillStyle = 'rgba(10,14,26,0.75)';
-      c.fillText('+' + fb.n, x + w / 2 + 1, ty + 1);
-      c.fillStyle = '#ffd166';
-      c.fillText('+' + fb.n, x + w / 2, ty);
     }
   }
 
-  function drawLabels(c, sl, viewW, gt) {
-    var blocks = state.layout.blocks;
+  function drawFarBox(c, K, it, sky) {
+    var base = mixCol(sky.far, sky.far2, Core.hash01('fc' + it.i));
+    drawBox(c, K, it.x, it.x + 46, -292, -240, 0, it.h, base, sky.bottom, 0.28);
+    if (Core.hash01('ft' + it.i) < 0.4) drawBox(c, K, it.x + 12, it.x + 24, -274, -258, it.h, it.h + 8, base, sky.bottom, 0.28);
+  }
+
+  function drawCity(c, K, sky, now) {
+    var list = [];
+    var span = cam.dist * 2.2 + 240, tx = cam.tx;
+    var seg = 58, i0 = Math.max(0, Math.floor((tx - span) / seg)), i1 = Math.ceil((tx + span) / seg);
+    for (var i = i0; i <= i1; i++) {
+      var fh = 26 + Math.floor(Core.hash01('f1' + i) * 64);
+      var fc = toCam(K, i * seg + 23, fh / 2, -290);
+      if (fc[2] < NEAR) continue;
+      list.push({ far: true, i: i, h: fh, x: i * seg, depth: fc[2] + 1 });
+    }
+    if (state.layout) {
+      var blocks = state.layout.blocks;
+      for (var bi = 0; bi < blocks.length; bi++) {
+        var block = blocks[bi];
+        if (MARGIN + block.x + block.width < tx - span || MARGIN + block.x > tx + span) continue;
+        for (var bj = 0; bj < block.buildings.length; bj++) {
+          var b = block.buildings[bj];
+          var cw = toCam(K, MARGIN + b.x + b.width / 2, b.height / 2, b.z || 0);
+          if (cw[2] < NEAR) continue;
+          list.push({ block: block, b: b, depth: cw[2] + 0.01 });
+        }
+      }
+    }
+    list.sort(function (a, b) { return b.depth - a.depth; });
+    state.hits3d = [];
+    var maxD = cam.dist * 3.8 + 500;
+    for (var n = 0; n < list.length; n++) {
+      var it = list[n];
+      if (it.depth > maxD) continue;
+      if (it.far) drawFarBox(c, K, it, sky);
+      else drawBuilding3D(c, K, it.block, it.b, now, sky);
+    }
+  }
+
+  function drawMonthLabels(c, K) {
+    if (!state.layout) return;
+    var blocks = state.layout.blocks, W = state.viewW;
     c.textAlign = 'center';
     c.textBaseline = 'alphabetic';
+    c.font = '700 11px ' + MONO;
     for (var i = 0; i < blocks.length; i++) {
       var b = blocks[i];
-      var bx = MARGIN + b.x;
-      if (bx + b.width < sl - 30 || bx > sl + viewW + 30) continue;
-      var cx = bx + b.width / 2;
-      var parts = b.day.split('-');
       var prev = i > 0 ? blocks[i - 1].day : null;
-      var newMonth = !prev || prev.slice(0, 7) !== b.day.slice(0, 7);
-
-      c.fillStyle = 'rgba(223,232,251,0.85)';
-      c.font = '600 11px ' + MONO;
-      c.fillText(String(Number(parts[2])), cx, gt + 14);
-      if (newMonth) {
-        c.fillStyle = 'rgba(255,209,102,0.95)';
-        c.font = '700 10px ' + MONO;
-        c.fillText(MONTHS[Number(parts[1]) - 1] + ' ' + parts[0], cx, gt + 26);
-      }
-
-      if (b.gapDays >= Core.LONG_GAP_MIN) {
-        var gapX = MARGIN + b.x - Core.GAP_LONG / 2;
-        c.strokeStyle = 'rgba(223,232,251,0.22)';
-        c.lineWidth = 1;
-        c.setLineDash([3, 4]);
-        c.beginPath();
-        c.moveTo(Math.round(gapX) + 0.5, gt + 3);
-        c.lineTo(Math.round(gapX) + 0.5, gt + 29);
-        c.stroke();
-        c.setLineDash([]);
-        c.fillStyle = 'rgba(223,232,251,0.58)';
-        c.font = '10px ' + MONO;
-        c.fillText(b.gapDays + ' gg', gapX, gt + 20);
-      }
+      if (prev && prev.slice(0, 7) === b.day.slice(0, 7)) continue;
+      var x = MARGIN + b.x + b.width / 2;
+      if (x < cam.tx - cam.dist * 2 || x > cam.tx + cam.dist * 2) continue;
+      var p = projectPoint(K, x, 2, 102);
+      if (!p || p[2] > cam.dist * 2.3 || p[0] < -60 || p[0] > W + 60) continue;
+      var parts = b.day.split('-');
+      var txt = MONTHS[Number(parts[1]) - 1] + ' ' + parts[0];
+      var tw = c.measureText(txt).width;
+      var g0 = projectPoint(K, x, 0, 102);
+      if (g0) { c.fillStyle = 'rgba(255,209,102,0.8)'; c.fillRect(Math.round(g0[0]) - 1, Math.round(g0[1]) - 12, 2, 12); }
+      c.fillStyle = 'rgba(10,14,26,0.62)';
+      c.fillRect(Math.round(p[0] - tw / 2 - 6), Math.round(p[1] - 15), Math.round(tw + 12), 19);
+      c.fillStyle = '#ffd166';
+      c.fillText(txt, p[0], p[1] - 1);
     }
   }
 
   function draw(now) {
     if (!ctx) return;
+    if (cam.tx !== cam.txTarget) {
+      cam.tx += (cam.txTarget - cam.tx) * 0.14;
+      if (Math.abs(cam.txTarget - cam.tx) < 0.5) cam.tx = cam.txTarget;
+    }
+    if (state.autoRotate && !state.dragging) cam.yaw += 0.0035;
+
     var sky = skyAt(state.hour);
     state.sky = sky;
-    var viewW = state.viewW, viewH = state.viewH, gt = state.groundY;
-    var sl = Math.max(0, Math.round(state.scrollLeft));
-    var c = ctx;
-
+    var W = state.viewW, H = state.viewH, c = ctx;
     c.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
     c.globalAlpha = 1;
     c.textBaseline = 'alphabetic';
 
-    var g = c.createLinearGradient(0, 0, 0, viewH);
+    var g = c.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, rgb(sky.top));
     g.addColorStop(1, rgb(sky.bottom));
     c.fillStyle = g;
-    c.fillRect(0, 0, viewW, viewH);
+    c.fillRect(0, 0, W, H);
 
-    if (sky.stars > 0.02) drawStars(c, now, sky, viewW, viewH);
-    drawSunMoon(c, state.hour, viewW, viewH);
-    drawClouds(c, now, sky, sl, viewW);
+    if (sky.stars > 0.02) drawStars(c, now, sky, W, H);
+    drawSunMoon(c, state.hour, W, H);
+    drawClouds(c, now, sky, W);
 
-    c.save();
-    c.translate(-sl, 0);
-    drawFar(c, sky, sl, viewW, gt);
-
-    // Terreno: piazza e strada.
-    c.fillStyle = rgb(sky.ground);
-    c.fillRect(sl, gt, viewW + 2, GROUND_H);
-    c.fillStyle = rgb(shade(sky.ground, 1.25));
-    c.fillRect(sl, gt, viewW + 2, 2);
-    c.fillStyle = rgb(sky.road);
-    c.fillRect(sl, gt + 30, viewW + 2, GROUND_H - 30);
-    c.fillStyle = rgb(shade(sky.road, 1.5));
-    c.fillRect(sl, gt + 30, viewW + 2, 1);
-
-    if (state.layout) {
-      var blocks = state.layout.blocks;
-      for (var i = 0; i < blocks.length; i++) {
-        var block = blocks[i];
-        var bx = MARGIN + block.x;
-        if (bx + block.width < sl - 40 || bx > sl + viewW + 40) continue;
-        for (var j = 0; j < block.buildings.length; j++) {
-          drawBuilding(c, block, block.buildings[j], now, sky, gt);
-        }
-      }
-    }
-
-    // Tratteggio della strada, allineato al mondo.
-    c.fillStyle = rgb(shade(sky.road, 1.9), 0.55);
-    var dashFrom = Math.floor(sl / 30) * 30;
-    for (var dx = dashFrom; dx < sl + viewW + 30; dx += 30) c.fillRect(dx, gt + 46, 14, 3);
-
-    if (state.layout) drawLabels(c, sl, viewW, gt);
-    c.restore();
+    var K = makeCamera(W, H);
+    drawGround(c, K, sky);
+    drawCity(c, K, sky, now);
+    drawMonthLabels(c, K);
   }
 
   function frame(now) {
@@ -433,36 +443,32 @@
     draw(now);
   }
 
-  function startDrawLoop() {
-    requestAnimationFrame(frame);
+  function initView() {
+    ctx = els.canvas.getContext('2d');
+    if (G.bindControls) G.bindControls();
   }
 
-  function bindCanvas() {
-    els.canvas.addEventListener('click', function (ev) {
-      var rect = els.canvas.getBoundingClientRect();
-      var wx = ev.clientX - rect.left + els.viewport.scrollLeft;
-      var wy = ev.clientY - rect.top;
-      var hit = hitAt(wx, wy);
-      if (hit) G.selectBuilding(hit.day, hit.repo, false);
-    });
-
-    els.canvas.addEventListener('mousemove', function (ev) {
-      var rect = els.canvas.getBoundingClientRect();
-      var wx = ev.clientX - rect.left + els.viewport.scrollLeft;
-      var wy = ev.clientY - rect.top;
-      var hit = hitAt(wx, wy);
-      state.hover = hit ? { day: hit.day, repo: hit.repo } : null;
-      els.canvas.classList.toggle('pointer', Boolean(hit));
-    });
-
-    els.canvas.addEventListener('mouseleave', function () {
-      state.hover = null;
-      els.canvas.classList.remove('pointer');
-    });
+  function resizeCanvas() {
+    if (!els.viewport || !els.canvas) return;
+    var cssW = Math.max(240, els.viewport.clientWidth || window.innerWidth);
+    var cssH = window.innerWidth < 720 ? 420 : 560;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    state.viewW = cssW;
+    state.viewH = cssH;
+    state.dpr = dpr;
+    els.canvas.style.width = cssW + 'px';
+    els.canvas.style.height = cssH + 'px';
+    els.canvas.width = Math.round(cssW * dpr);
+    els.canvas.height = Math.round(cssH * dpr);
+    if (els.world) { els.world.style.width = cssW + 'px'; els.world.style.height = cssH + 'px'; }
   }
 
+  function startDrawLoop() { requestAnimationFrame(frame); }
+
+  // Condivisi con js/city-controls.js.
+  G.viewCam = cam;
+  G.inPoly = inPoly;
   G.initView = initView;
   G.resizeCanvas = resizeCanvas;
   G.startDrawLoop = startDrawLoop;
-  G.bindCanvas = bindCanvas;
 })();
