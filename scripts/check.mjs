@@ -22,6 +22,7 @@ function ok(cond, msg) {
   else { failed++; console.error('  FAIL ' + msg); }
 }
 function section(name) { console.log('\n== ' + name); }
+function assertThrows(fn, msg) { let threw = false; try { fn(); } catch { threw = true; } ok(threw, msg); }
 async function exists(rel) { try { await access(path.join(ROOT, rel)); return true; } catch { return false; } }
 
 /* ---------------- 1. Dati ---------------- */
@@ -119,6 +120,10 @@ for (const b of layout.blocks) for (const bd of b.buildings) if (bd.x < b.x || b
 ok(inside, 'tutti i palazzi stanno dentro il loro blocco');
 ok(layout.blocks[1].x > layout.blocks[0].x + layout.blocks[0].width, 'blocchi in ordine di tempo senza sovrapposizioni');
 ok(layout.totalWidth > 0, 'larghezza totale della città positiva');
+ok(Core.DEPTH === 30 && Core.LANE_W === 34, 'corsie e profondità 3D definite');
+const laneZ = layout.blocks[0].buildings.map((b) => b.z).sort((a, b) => a - b);
+ok(laneZ.length === 2 && Math.abs(laneZ[0] + 17) < 1e-9 && Math.abs(laneZ[1] - 17) < 1e-9, 'palazzi su corsie diverse in profondità (z = -17, +17)');
+ok(layout.blocks.every((b) => b.buildings.every((bd) => typeof bd.z === 'number')), 'ogni palazzo ha una posizione z');
 
 // Streak.
 ok(Core.streak({}, '2026-12-19').current === 0, 'nessun giorno = streak 0');
@@ -149,14 +154,18 @@ section('File statici e riferimenti');
 const html = await readFile(path.join(ROOT, 'index.html'), 'utf8');
 const appJs = await readFile(path.join(ROOT, 'js', 'app.js'), 'utf8');
 const viewJs = await readFile(path.join(ROOT, 'js', 'city-view.js'), 'utf8');
+const controlsJs = await readFile(path.join(ROOT, 'js', 'city-controls.js'), 'utf8');
+const filterJs = await readFile(path.join(ROOT, 'js', 'repo-filter.js'), 'utf8');
 const css = await readFile(path.join(ROOT, 'css', 'style.css'), 'utf8');
-for (const f of ['index.html', 'css/style.css', 'js/city-core.js', 'js/app.js', 'js/city-view.js', 'data.json', 'favicon.svg', 'README.md']) {
+for (const f of ['index.html', 'css/style.css', 'js/city-core.js', 'js/app.js', 'js/city-view.js', 'js/city-controls.js', 'js/repo-filter.js', 'data.json', 'favicon.svg', 'README.md']) {
   ok(await exists(f), 'file presente: ' + f);
 }
 ok(/<html lang="it">/.test(html), 'pagina in italiano');
 ok(/<meta name="viewport"/.test(html), 'meta viewport per cellulare');
 ok(html.includes('href="css/style.css"'), 'index.html carica css/style.css');
-ok(html.includes('src="js/city-core.js"') && html.includes('src="js/app.js"') && html.includes('src="js/city-view.js"'), 'index.html carica i tre script');
+ok(html.includes('src="js/city-core.js"') && html.includes('src="js/app.js"') && html.includes('src="js/city-view.js"') && html.includes('src="js/city-controls.js"') && html.includes('src="js/repo-filter.js"'), 'index.html carica i cinque script');
+ok(html.includes('id="city-range"') && html.includes('id="btn-rotate"') && !html.includes('id="legend"'), 'controlli 3D presenti e vecchia legenda rimossa');
+ok(html.includes('id="repo-picker"') && html.includes('id="repos-all"') && html.includes('id="repos-none"'), 'pannello scelta repo presente');
 ok(!/https?:\/\/(cdn|unpkg|cdnjs|fonts\.googleapis)/i.test(html + css + appJs), 'nessuna libreria o font esterno pesante');
 ok(appJs.includes("fetch('data.json'"), 'app.js legge data.json');
 ok(appJs.includes('events/public'), 'app.js interroga gli eventi pubblici di GitHub');
@@ -166,11 +175,13 @@ ok(css.includes('@media (max-width: 980px)') && css.includes('@media (max-width:
 ok(html.includes('id="stat-commits"') && html.includes('id="stat-repos"') && html.includes('id="stat-streak"') && html.includes('id="stat-top"'), 'statistiche richieste presenti');
 ok(html.includes('id="details"') && html.includes('id="latest-list"'), 'pannello dettagli e ultimi commit presenti');
 ok(viewJs.includes('skyAt') && viewJs.includes('SKY_KEYS') && viewJs.includes('localStorage') === false, 'city-view.js disegna il cielo giorno/notte');
-ok(viewJs.includes('drawBuilding') && viewJs.includes('getContext'), 'city-view.js disegna i palazzi su canvas');
+ok(viewJs.includes('makeCamera') && viewJs.includes('toCam') && viewJs.includes('drawBox') && viewJs.includes('getContext'), 'city-view.js disegna la città in 3D (camera, proiezione, palazzi estrusi)');
+ok(controlsJs.includes('pointerdown') && controlsJs.includes('wheel') && controlsJs.includes('pointerup') && controlsJs.includes('localStorage') === false, 'city-controls.js: trascina, zoom e clic senza librerie');
+ok(filterJs.includes('hiddenRepos') && filterJs.includes('saveHidden') && filterJs.includes('repo-picker'), 'repo-filter.js gestisce la scelta delle repo');
 ok(!/\bdata:\s*\[\s*\{[^\]]*"sha"/.test(appJs), 'nessun dato finto incorporato in app.js');
 
 // Sintassi JavaScript.
-for (const f of ['js/city-core.js', 'js/app.js', 'js/city-view.js', 'scripts/build-data.mjs', 'scripts/check.mjs']) {
+for (const f of ['js/city-core.js', 'js/app.js', 'js/city-view.js', 'js/city-controls.js', 'js/repo-filter.js', 'scripts/build-data.mjs', 'scripts/check.mjs']) {
   let syntaxOk = true;
   try { execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' }); } catch { syntaxOk = false; }
   ok(syntaxOk, 'sintassi JS valida: ' + f);
@@ -187,6 +198,7 @@ ok(updateYml.includes('git add -A -- data.json') && updateYml.includes('git push
 ok(/workflow_dispatch:/.test(updateYml), 'update-data.yml si può lanciare a mano');
 ok(readme.includes('main') && readme.includes('/ (root)') && readme.includes('mrfranz2010.github.io/git-city/'), 'README spiega Pages su main/root e il link pubblico');
 ok(readme.includes('commit privati') || readme.includes('Commit privati'), 'README parla dei commit privati e del token futuro');
+ok(readme.includes('3D') && readme.includes('gitcity:v1:hidden'), 'README spiega la vista 3D e la scelta delle repo');
 
 /* ---------------- 5. Pagina servita via HTTP ---------------- */
 section('Pagina servita in locale (HTTP)');
@@ -215,7 +227,9 @@ try {
     ['/css/style.css', 'text/css', '.city-viewport'],
     ['/js/city-core.js', 'text/javascript', 'GitCityCore'],
     ['/js/app.js', 'text/javascript', "events/public"],
-    ['/js/city-view.js', 'text/javascript', 'drawBuilding'],
+    ['/js/city-view.js', 'text/javascript', 'drawBox'],
+    ['/js/city-controls.js', 'text/javascript', 'pointerdown'],
+    ['/js/repo-filter.js', 'text/javascript', 'hiddenRepos'],
     ['/data.json', 'application/json', '"commits"'],
     ['/favicon.svg', 'image/svg', '<svg'],
   ];
