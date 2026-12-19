@@ -13,6 +13,7 @@
   var CACHE_BASE = 'gitcity:v1:base';
   var CACHE_LIVE = 'gitcity:v1:live';
   var CACHE_HIDDEN = 'gitcity:v1:hidden';
+  var CACHE_SETTINGS = 'gitcity:v1:settings';
   var POLL_MS = 70 * 1000;
   var BASE_REFRESH_MS = 5 * 60 * 1000;
   var EVENTS_URL = 'https://api.github.com/users/' + USER + '/events/public?per_page=100';
@@ -36,7 +37,7 @@
     live: [], liveAt: 0, liveError: null, apiBlockedUntil: 0,
     commits: [], visibleCommits: [], agg: null, allCounts: {}, layout: null, hits: [], blocksByDay: {},
     colors: {}, sortedRepos: [], fresh: {}, freshBuildings: {}, prevShas: null,
-    hiddenRepos: {}, selected: null, hover: null,
+    hiddenRepos: {}, settings: { growth: 1, size: 1, theme: 'auto' }, selected: null, hover: null,
     viewW: 0, viewH: 0, dpr: 1, groundY: 0, scrollLeft: 0,
     hour: 0, sky: null, attempted: false, built: false,
     nextLiveAt: 0, nextBaseAt: 0, lastFrame: 0, reducedMotion: false,
@@ -56,6 +57,7 @@
     currentHour: currentHour,
     rebuild: rebuild,
     saveHidden: saveHidden,
+    applySettings: applySettings,
     showToast: showToast
   };
 
@@ -91,6 +93,26 @@
     try { localStorage.setItem(CACHE_HIDDEN, JSON.stringify(Object.keys(state.hiddenRepos))); } catch (e) { /* ignora */ }
   }
 
+  // Impostazioni: salvate in gitcity:v1:settings, sempre validate da Core.normalizeSettings.
+  function loadSettings() {
+    try { return Core.normalizeSettings(JSON.parse(localStorage.getItem(CACHE_SETTINGS) || '{}')); }
+    catch (e) { return Core.normalizeSettings({}); }
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(CACHE_SETTINGS, JSON.stringify(state.settings)); } catch (e) { /* ignora */ }
+  }
+
+  // patch = { growth, size, theme }: valida, salva e ricostruisce la città.
+  function applySettings(patch) {
+    var next = {}, k;
+    for (k in state.settings) next[k] = state.settings[k];
+    for (k in (patch || {})) next[k] = patch[k];
+    state.settings = Core.normalizeSettings(next);
+    saveSettings();
+    rebuild({});
+  }
+
   /* ======================= Stato e dati ======================= */
 
   function rebuild(opts) {
@@ -101,7 +123,7 @@
     state.commits = commits;
     state.visibleCommits = commits.filter(function (c) { return !state.hiddenRepos[c.repo]; });
     state.agg = Core.aggregate(state.visibleCommits);
-    state.layout = Core.computeLayout(state.agg);
+    state.layout = Core.computeLayout(state.agg, { growth: state.settings.growth, size: state.settings.size });
 
     // Colori e conteggi di tutte le repo (anche quelle nascoste): restano stabili.
     var allAgg = Core.aggregate(commits);
@@ -171,6 +193,7 @@
     G.resizeCanvas();
     renderStats();
     if (G.renderRepoPicker) G.renderRepoPicker();
+    if (G.renderSettings) G.renderSettings();
     renderLatest();
     renderDetails();
     updateCanvasLabel();
@@ -399,7 +422,7 @@
         if (block.buildings[i].repo === repo) { b = block.buildings[i]; break; }
       }
     }
-    var level = b ? b.level : Core.levelFor(list.length);
+    var level = b ? b.level : Core.levelFor(list.length, state.settings.growth);
 
     var head = document.createElement('div');
     head.className = 'detail-head';
@@ -587,11 +610,13 @@
   function init() {
     cacheDom();
     state.hiddenRepos = loadHidden();
+    state.settings = loadSettings();
     G.initView();
     state.hour = currentHour();
     bindEvents();
     G.bindCanvas();
     if (G.initRepoFilter) G.initRepoFilter();
+    if (G.initSettings) G.initSettings();
 
     // 1) Mostra subito quello che c'è in cache (se c'è).
     var cachedBase = readCache(CACHE_BASE);
