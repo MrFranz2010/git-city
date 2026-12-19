@@ -19,9 +19,11 @@
     '#66d9e8', '#f06595'
   ];
 
-  // Geometria dei palazzi (in pixel CSS).
+  // Geometria dei palazzi (in unità del mondo).
   var BUILDING_W = 32;
   var SLOT_W = 38;
+  var LANE_W = 34; // distanza tra le corsie (z) delle repo nello stesso giorno
+  var DEPTH = 30;  // profondità (z) di un palazzo
   var BLOCK_PAD = 8;
   var BASE_H = 22;
   var FLOOR_H = 15;
@@ -179,6 +181,7 @@
           level: level,
           height: heightForLevel(level),
           x: x + BLOCK_PAD + j * SLOT_W,
+          z: (j - (repos.length - 1) / 2) * LANE_W,
           width: BUILDING_W
         });
       }
@@ -278,6 +281,8 @@
     PALETTE: PALETTE,
     BUILDING_W: BUILDING_W,
     SLOT_W: SLOT_W,
+    LANE_W: LANE_W,
+    DEPTH: DEPTH,
     BLOCK_PAD: BLOCK_PAD,
     BASE_H: BASE_H,
     FLOOR_H: FLOOR_H,
