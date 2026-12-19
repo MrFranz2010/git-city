@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Git City — la città dei commit di MrFranz2010</title>
+  <meta name="description" content="Git City: ogni commit pubblico di MrFranz2010 fa crescere una città pixel art. Dati veri dall'API pubblica di GitHub.">
+  <meta name="theme-color" content="#0d1222">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 14 14" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+          <rect x="1" y="6" width="4" height="7" fill="#5ad2a0"/>
+          <rect x="5" y="2" width="4" height="11" fill="#ffd166"/>
+          <rect x="9" y="5" width="4" height="8" fill="#4dabf7"/>
+          <rect x="2" y="8" width="1" height="1" fill="#0d1222"/>
+          <rect x="6" y="4" width="1" height="1" fill="#0d1222"/>
+          <rect x="7" y="7" width="1" height="1" fill="#0d1222"/>
+          <rect x="10" y="7" width="1" height="1" fill="#0d1222"/>
+          <rect x="0" y="13" width="14" height="1" fill="#2a3557"/>
+        </svg>
+      </span>
+      <div>
+        <h1>Git City</h1>
+        <p class="tagline">La città di <strong>MrFranz2010</strong> cresce a ogni commit</p>
+      </div>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="status-text">Carico i dati…</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="city-card" aria-labelledby="city-title">
+      <div class="city-head">
+        <h2 id="city-title">Skyline</h2>
+        <p class="hint">Tocca un palazzo per i dettagli · trascina per esplorare</p>
+      </div>
+      <div class="city-stage">
+        <div class="city-viewport" id="city-viewport" tabindex="0" aria-label="Città dei commit: scorri in orizzontale per esplorare i giorni">
+          <div class="city-world" id="city-world">
+            <canvas id="city" role="img" aria-label="Skyline dei commit di MrFranz2010"></canvas>
+          </div>
+        </div>
+        <div class="city-empty" id="city-empty">
+          <p class="empty-title">Carico la città…</p>
+        </div>
+      </div>
+      <div class="city-foot">
+        <ul class="legend" id="legend" aria-label="Legenda: colori delle repo"></ul>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="panel" aria-labelledby="stats-title">
+        <h2 id="stats-title">Numeri della città</h2>
+        <div class="stat-grid">
+          <article class="stat">
+            <span class="stat-value" id="stat-commits">–</span>
+            <span class="stat-label">Commit totali</span>
+          </article>
+          <article class="stat">
+            <span class="stat-value" id="stat-repos">–</span>
+            <span class="stat-label">Repo attive</span>
+          </article>
+          <article class="stat">
+            <span class="stat-value" id="stat-streak">–</span>
+            <span class="stat-label">Streak attuale</span>
+            <span class="stat-sub" id="stat-streak-sub"></span>
+          </article>
+          <article class="stat">
+            <span class="stat-value repo" id="stat-top">–</span>
+            <span class="stat-label">Repo più attiva</span>
+            <span class="stat-sub" id="stat-top-sub"></span>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel" id="details-panel" aria-labelledby="details-title">
+        <h2 id="details-title">Dettagli del palazzo</h2>
+        <div id="details">
+          <p class="muted">Tocca un palazzo nella città per vedere i suoi commit.</p>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="latest-title">
+        <h2 id="latest-title">Ultimi commit</h2>
+        <ol class="commit-list" id="latest-list"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    <p>
+      Git City mostra solo i commit <strong>pubblici</strong> delle repo pubbliche di
+      <a href="https://github.com/MrFranz2010" target="_blank" rel="noopener">MrFranz2010</a>.
+      Dati dall'API pubblica di GitHub, aggiornati da GitHub Actions ogni ora e dagli eventi pubblici ogni minuto circa.
+      I commit privati non sono visibili senza un token.
+    </p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>
+    <p class="noscript">Git City ha bisogno di JavaScript per disegnare la città. Attivalo e ricarica la pagina.</p>
+  </noscript>
+
+  <script src="js/city-core.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
