@@ -498,6 +498,105 @@ footer a { color: #b9c8ee; }
   font-size: 13px;
 }
 
+/* ---------- Impostazioni ---------- */
+
+.top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.settings-open { padding: 7px 12px; }
+
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 9, 20, 0.66);
+}
+
+.settings-panel {
+  width: min(460px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px 18px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+.settings-panel .panel-head h2 { font-size: 14px; }
+
+.setting {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.setting-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.setting-label { display: block; color: #dbe4fb; font-size: 13.5px; font-weight: 600; }
+
+.setting-val {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.setting-row input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.setting-row input[type="number"] {
+  flex: none;
+  width: 76px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+  color: #ffffff;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.setting-row input[type="number"]:focus { border-color: var(--gold); outline: none; }
+
+.setting-hint { font-size: 12px; line-height: 1.5; }
+.setting-hint strong { color: #dbe4fb; font-weight: 600; }
+
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.seg-btn { flex: 1 1 auto; text-align: center; padding: 7px 10px; }
+
+.settings-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-foot .muted { font-size: 11.5px; }
+
 /* ---------- Schermi medi e cellulari ---------- */
 
 @media (max-width: 980px) {
@@ -514,6 +613,8 @@ footer a { color: #b9c8ee; }
   .brand-mark { width: 36px; height: 36px; }
   .detail-list { max-height: 260px; }
   .range-date { min-width: 92px; }
+  .top-actions { width: 100%; justify-content: space-between; }
+  .settings-panel { padding: 14px 14px 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
