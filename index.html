@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Git City — la città dei commit di MrFranz2010</title>
-  <meta name="description" content="Git City: ogni commit pubblico di MrFranz2010 fa crescere una città pixel art. Dati veri dall'API pubblica di GitHub.">
+  <meta name="description" content="Git City: ogni commit pubblico di MrFranz2010 fa crescere una città 3D pixel art. Dati veri dall'API pubblica di GitHub.">
   <meta name="theme-color" content="#0d1222">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="css/style.css">
@@ -26,7 +26,7 @@
       </span>
       <div>
         <h1>Git City</h1>
-        <p class="tagline">La città di <strong>MrFranz2010</strong> cresce a ogni commit</p>
+        <p class="tagline">La città 3D di <strong>MrFranz2010</strong> cresce a ogni commit</p>
       </div>
     </div>
     <div class="status" id="status" role="status" aria-live="polite">
@@ -38,13 +38,13 @@
   <main>
     <section class="city-card" aria-labelledby="city-title">
       <div class="city-head">
-        <h2 id="city-title">Skyline</h2>
-        <p class="hint">Tocca un palazzo per i dettagli · trascina per esplorare</p>
+        <h2 id="city-title">Città 3D</h2>
+        <p class="hint">Trascina per ruotare · rotellina o pizzico per lo zoom · tocca un palazzo per i dettagli</p>
       </div>
       <div class="city-stage">
-        <div class="city-viewport" id="city-viewport" tabindex="0" aria-label="Città dei commit: scorri in orizzontale per esplorare i giorni">
+        <div class="city-viewport" id="city-viewport">
           <div class="city-world" id="city-world">
-            <canvas id="city" role="img" aria-label="Skyline dei commit di MrFranz2010"></canvas>
+            <canvas id="city" role="img" aria-label="Città 3D dei commit di MrFranz2010"></canvas>
           </div>
         </div>
         <div class="city-empty" id="city-empty">
@@ -52,11 +52,31 @@
         </div>
       </div>
       <div class="city-foot">
-        <ul class="legend" id="legend" aria-label="Legenda: colori delle repo"></ul>
+        <div class="city-controls" role="group" aria-label="Controlli della città">
+          <button type="button" class="ctl" id="btn-prev" aria-label="Giorno precedente" title="Giorno precedente">‹</button>
+          <input type="range" id="city-range" min="0" max="0" value="0" step="1" aria-label="Scegli il giorno da guardare">
+          <button type="button" class="ctl" id="btn-next" aria-label="Giorno successivo" title="Giorno successivo">›</button>
+          <span class="range-date" id="range-date">–</span>
+          <button type="button" class="ctl wide" id="btn-latest" title="Vai al palazzo più recente">Ultimo</button>
+          <button type="button" class="ctl wide" id="btn-reset" title="Rimetti angolo e zoom iniziali">Reset vista</button>
+          <button type="button" class="ctl wide" id="btn-rotate" aria-pressed="false" title="Ruota la città da sola">Ruota</button>
+        </div>
       </div>
     </section>
 
     <aside class="side">
+      <section class="panel" aria-labelledby="repos-title">
+        <div class="panel-head">
+          <h2 id="repos-title">Repo nella città</h2>
+          <div class="mini-actions">
+            <button type="button" id="repos-all">Tutte</button>
+            <button type="button" id="repos-none">Nessuna</button>
+          </div>
+        </div>
+        <ul class="repo-picker" id="repo-picker" aria-label="Scegli quali repo mostrare"></ul>
+        <p class="muted picker-hint">Tocca una repo per mostrarla o nasconderla. La scelta resta salvata su questo dispositivo.</p>
+      </section>
+
       <section class="panel" aria-labelledby="stats-title">
         <h2 id="stats-title">Numeri della città</h2>
         <div class="stat-grid">
@@ -113,5 +133,7 @@
   <script src="js/city-core.js"></script>
   <script src="js/app.js"></script>
   <script src="js/city-view.js"></script>
+  <script src="js/city-controls.js"></script>
+  <script src="js/repo-filter.js"></script>
 </body>
 </html>
