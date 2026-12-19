@@ -29,9 +29,12 @@
         <p class="tagline">La città 3D di <strong>MrFranz2010</strong> cresce a ogni commit</p>
       </div>
     </div>
-    <div class="status" id="status" role="status" aria-live="polite">
-      <span class="dot" aria-hidden="true"></span>
-      <span id="status-text">Carico i dati…</span>
+    <div class="top-actions">
+      <div class="status" id="status" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="status-text">Carico i dati…</span>
+      </div>
+      <button type="button" class="ctl settings-open" id="btn-settings" aria-haspopup="dialog" aria-controls="settings-panel" aria-expanded="false" title="Apri le impostazioni della città">Impostazioni</button>
     </div>
   </header>
 
@@ -124,6 +127,54 @@
     </p>
   </footer>
 
+  <div class="settings-backdrop" id="settings-backdrop" hidden>
+    <section class="settings-panel" id="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="panel-head">
+        <h2 id="settings-title">Impostazioni</h2>
+        <button type="button" class="ctl" id="settings-close" aria-label="Chiudi impostazioni">Chiudi</button>
+      </div>
+
+      <div class="setting">
+        <div class="setting-top">
+          <label class="setting-label" for="set-growth">Fattore di crescita</label>
+          <span class="setting-val" id="set-growth-val">1,00×</span>
+        </div>
+        <div class="setting-row">
+          <input type="range" id="set-growth" min="0.25" max="5" step="0.05" value="1" aria-label="Fattore di crescita (cursore)">
+          <input type="number" id="set-growth-num" min="0.25" max="5" step="0.05" value="1" inputmode="decimal" aria-label="Fattore di crescita (numero)">
+        </div>
+        <p class="muted setting-hint">Quanto ogni commit fa crescere i palazzi: 1 è il valore normale. Con il valore attuale: 1 commit = <strong id="set-ex-1">2 piani</strong>, 10 commit = <strong id="set-ex-10">5 piani</strong>, 100 commit = <strong id="set-ex-100">8 piani</strong>.</p>
+      </div>
+
+      <div class="setting">
+        <div class="setting-top">
+          <label class="setting-label" for="set-size">Dimensione dei palazzi</label>
+          <span class="setting-val" id="set-size-val">1,00×</span>
+        </div>
+        <div class="setting-row">
+          <input type="range" id="set-size" min="0.6" max="1.5" step="0.05" value="1" aria-label="Dimensione dei palazzi (cursore)">
+          <input type="number" id="set-size-num" min="0.6" max="1.5" step="0.05" value="1" inputmode="decimal" aria-label="Dimensione dei palazzi (numero)">
+        </div>
+        <p class="muted setting-hint">Più grande = palazzi più larghi e profondi, e città più distesa lungo la strada.</p>
+      </div>
+
+      <div class="setting">
+        <span class="setting-label" id="set-theme-label">Tema del cielo</span>
+        <div class="seg" role="group" aria-labelledby="set-theme-label">
+          <button type="button" class="ctl seg-btn on" id="theme-auto" data-theme="auto" aria-pressed="true">Automatico</button>
+          <button type="button" class="ctl seg-btn" id="theme-day" data-theme="day" aria-pressed="false">Giorno</button>
+          <button type="button" class="ctl seg-btn" id="theme-night" data-theme="night" aria-pressed="false">Notte</button>
+        </div>
+        <p class="muted setting-hint">Automatico segue l'ora locale del dispositivo; Giorno e Notte tengono il cielo fisso.</p>
+      </div>
+
+      <div class="settings-foot">
+        <button type="button" class="ctl wide" id="settings-reset">Valori normali</button>
+        <span class="muted">Le impostazioni restano salvate su questo dispositivo.</span>
+      </div>
+    </section>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <noscript>
@@ -135,5 +186,6 @@
   <script src="js/city-view.js"></script>
   <script src="js/city-controls.js"></script>
   <script src="js/repo-filter.js"></script>
+  <script src="js/settings.js"></script>
 </body>
 </html>
