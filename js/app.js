@@ -1,7 +1,7 @@
 /*
  * Git City — dati, pannelli e aggiornamento live.
  * Dati: data.json (rigenerato da GitHub Actions) + eventi pubblici GitHub (~ogni 70s).
- * Cache: localStorage. Il disegno della città è in js/city-view.js.
+ * Cache: localStorage. Disegno 3D in js/city-view.js, filtro repo in js/repo-filter.js.
  */
 (function () {
   'use strict';
@@ -12,6 +12,7 @@
   var USER = 'MrFranz2010';
   var CACHE_BASE = 'gitcity:v1:base';
   var CACHE_LIVE = 'gitcity:v1:live';
+  var CACHE_HIDDEN = 'gitcity:v1:hidden';
   var POLL_MS = 70 * 1000;
   var BASE_REFRESH_MS = 5 * 60 * 1000;
   var EVENTS_URL = 'https://api.github.com/users/' + USER + '/events/public?per_page=100';
@@ -33,15 +34,16 @@
   var state = {
     base: null, baseAt: 0, baseFromCache: false, baseError: false,
     live: [], liveAt: 0, liveError: null, apiBlockedUntil: 0,
-    commits: [], agg: null, layout: null, hits: [], blocksByDay: {},
+    commits: [], visibleCommits: [], agg: null, allCounts: {}, layout: null, hits: [], blocksByDay: {},
     colors: {}, sortedRepos: [], fresh: {}, freshBuildings: {}, prevShas: null,
-    selected: null, hover: null,
-    viewW: 0, viewH: 0, dpr: 1, worldW: 0, groundY: 0, scrollLeft: 0, pinned: true,
+    hiddenRepos: {}, selected: null, hover: null,
+    viewW: 0, viewH: 0, dpr: 1, groundY: 0, scrollLeft: 0,
     hour: 0, sky: null, attempted: false, built: false,
-    nextLiveAt: 0, nextBaseAt: 0, lastFrame: 0, reducedMotion: false
+    nextLiveAt: 0, nextBaseAt: 0, lastFrame: 0, reducedMotion: false,
+    dragging: false, autoRotate: false, followEnd: true
   };
 
-  // Oggetto condiviso con js/city-view.js (disegno canvas).
+  // Oggetto condiviso con js/city-view.js e js/repo-filter.js.
   var G = window.GitCity = {
     Core: Core,
     USER: USER,
@@ -51,7 +53,10 @@
     GROUND_H: GROUND_H,
     FRESH_MS: FRESH_MS,
     selectBuilding: selectBuilding,
-    currentHour: currentHour
+    currentHour: currentHour,
+    rebuild: rebuild,
+    saveHidden: saveHidden,
+    showToast: showToast
   };
 
   /* ======================= Cache locale ======================= */
@@ -73,23 +78,39 @@
     return d && typeof d === 'object' && Array.isArray(d.repos) && Array.isArray(d.commits);
   }
 
+  function loadHidden() {
+    try {
+      var list = JSON.parse(localStorage.getItem(CACHE_HIDDEN) || '[]');
+      var out = {};
+      if (Array.isArray(list)) list.forEach(function (r) { if (typeof r === 'string') out[r] = true; });
+      return out;
+    } catch (e) { return {}; }
+  }
+
+  function saveHidden() {
+    try { localStorage.setItem(CACHE_HIDDEN, JSON.stringify(Object.keys(state.hiddenRepos))); } catch (e) { /* ignora */ }
+  }
+
   /* ======================= Stato e dati ======================= */
 
   function rebuild(opts) {
     opts = opts || {};
-    var keepEnd = !state.built || state.pinned;
 
     var baseCommits = state.base ? state.base.commits : [];
     var commits = Core.mergeCommits(baseCommits, state.live);
     state.commits = commits;
-    state.agg = Core.aggregate(commits);
+    state.visibleCommits = commits.filter(function (c) { return !state.hiddenRepos[c.repo]; });
+    state.agg = Core.aggregate(state.visibleCommits);
     state.layout = Core.computeLayout(state.agg);
 
+    // Colori e conteggi di tutte le repo (anche quelle nascoste): restano stabili.
+    var allAgg = Core.aggregate(commits);
+    state.allCounts = allAgg.perRepo;
     var names = {};
     (state.base ? state.base.repos : []).forEach(function (r) {
       if (r && r.name && !Core.isExcludedRepo(r.name)) names[r.name] = true;
     });
-    Object.keys(state.agg.perRepo).forEach(function (r) { names[r] = true; });
+    Object.keys(allAgg.perRepo).forEach(function (r) { names[r] = true; });
     state.sortedRepos = Object.keys(names).sort(function (a, b) { return a.localeCompare(b); });
     state.colors = {};
     state.sortedRepos.forEach(function (r, i) {
@@ -98,6 +119,11 @@
 
     state.blocksByDay = {};
     state.layout.blocks.forEach(function (b) { state.blocksByDay[b.day] = b; });
+
+    // Il palazzo selezionato non c'è più (repo nascosta o giorno filtrato).
+    if (state.selected && (state.hiddenRepos[state.selected.repo] || !state.blocksByDay[state.selected.day])) {
+      state.selected = null;
+    }
 
     // Commit mai visti prima (per scintille e avviso "nuovo commit").
     var shas = Object.create(null);
@@ -119,7 +145,6 @@
     });
     recentNew.forEach(function (c) { state.fresh[c.sha] = perfNow; });
 
-    // Pulizia delle scintille scadute.
     Object.keys(state.fresh).forEach(function (sha) {
       if (perfNow - state.fresh[sha] > FRESH_MS) delete state.fresh[sha];
     });
@@ -142,20 +167,14 @@
     }
 
     state.built = true;
+    if (G.onLayout) G.onLayout();
     G.resizeCanvas();
-    if (keepEnd) scrollToEnd();
     renderStats();
-    renderLegend();
+    if (G.renderRepoPicker) G.renderRepoPicker();
     renderLatest();
     renderDetails();
     updateCanvasLabel();
     updateEmpty();
-  }
-
-  function scrollToEnd() {
-    var vp = els.viewport;
-    vp.scrollLeft = vp.scrollWidth;
-    state.scrollLeft = vp.scrollLeft;
   }
 
   /* ======================= Rete ======================= */
@@ -295,7 +314,7 @@
   /* ======================= Pannelli (DOM) ======================= */
 
   function renderStats() {
-    var st = Core.stats(state.commits);
+    var st = Core.stats(state.visibleCommits);
     els.statCommits.textContent = fmtInt.format(st.total);
     els.statRepos.textContent = fmtInt.format(st.activeRepos);
     els.statStreak.textContent = fmtInt.format(st.currentStreak);
@@ -303,42 +322,8 @@
     els.statTop.textContent = st.topRepo || '—';
     els.statTop.title = st.topRepo || '';
     els.statTopSub.textContent = st.topRepo ? fmtInt.format(st.topRepoCount) + ' commit' : '';
-    els.statStreak.title = 'Giorni consecutivi con almeno un commit pubblico. Record: ' + st.longestStreak + '.';
+    els.statStreak.title = 'Giorni consecutivi con almeno un commit pubblico (solo repo selezionate). Record: ' + st.longestStreak + '.';
     els.statTop.closest('.stat').title = st.topRepo || '';
-  }
-
-  function repoDescription(repo) {
-    if (!state.base || !Array.isArray(state.base.repos)) return '';
-    for (var i = 0; i < state.base.repos.length; i++) {
-      if (state.base.repos[i] && state.base.repos[i].name === repo) return state.base.repos[i].description || '';
-    }
-    return '';
-  }
-
-  function renderLegend() {
-    var box = els.legend;
-    box.textContent = '';
-    if (!state.agg) return;
-    var repos = Object.keys(state.agg.perRepo).sort(function (a, b) {
-      var diff = state.agg.perRepo[b] - state.agg.perRepo[a];
-      return diff !== 0 ? diff : a.localeCompare(b);
-    });
-    repos.forEach(function (repo) {
-      var li = document.createElement('li');
-      li.title = repo + (repoDescription(repo) ? ' — ' + repoDescription(repo) : '');
-      var chip = document.createElement('span');
-      chip.className = 'chip';
-      chip.style.background = state.colors[repo];
-      var name = document.createElement('span');
-      name.textContent = repo;
-      var count = document.createElement('span');
-      count.className = 'count';
-      count.textContent = fmtInt.format(state.agg.perRepo[repo]);
-      li.appendChild(chip);
-      li.appendChild(name);
-      li.appendChild(count);
-      box.appendChild(li);
-    });
   }
 
   function formatWhen(dateStr) {
@@ -357,7 +342,7 @@
   function renderLatest() {
     var box = els.latestList;
     box.textContent = '';
-    var list = state.commits.slice(0, 30);
+    var list = state.visibleCommits.slice(0, 30);
     list.forEach(function (c) {
       var li = document.createElement('li');
       var btn = document.createElement('button');
@@ -399,7 +384,7 @@
     }
     var day = state.selected.day;
     var repo = state.selected.repo;
-    var list = state.commits.filter(function (c) { return c.repo === repo && Core.dayKey(c.date) === day; });
+    var list = state.visibleCommits.filter(function (c) { return c.repo === repo && Core.dayKey(c.date) === day; });
     if (!list.length) {
       var none = document.createElement('p');
       none.className = 'muted';
@@ -472,13 +457,7 @@
   function selectBuilding(day, repo, fromList) {
     state.selected = { day: day, repo: repo };
     renderDetails();
-    var block = state.blocksByDay[day];
-    if (block) {
-      var target = MARGIN + block.x + block.width / 2 - state.viewW / 2;
-      var left = Math.max(0, Math.min(target, Math.max(0, state.worldW - state.viewW)));
-      try { els.viewport.scrollTo({ left: left, behavior: state.reducedMotion ? 'auto' : 'smooth' }); }
-      catch (e) { els.viewport.scrollLeft = left; }
-    }
+    if (G.focusOn) G.focusOn(day);
     if (fromList && els.detailsPanel.scrollIntoView) {
       try { els.detailsPanel.scrollIntoView({ behavior: state.reducedMotion ? 'auto' : 'smooth', block: 'nearest' }); } catch (e) { /* ignora */ }
     }
@@ -505,10 +484,14 @@
   }
 
   function updateEmpty() {
-    if (state.built && state.commits.length > 0) { els.empty.hidden = true; return; }
+    if (state.built && state.visibleCommits.length > 0) { els.empty.hidden = true; return; }
     els.empty.hidden = false;
-    if (!state.attempted) {
+    if (!state.attempted && !state.built) {
       setEmptyContent('Carico la città…', 'Recupero i commit pubblici di ' + USER + '.', null);
+      return;
+    }
+    if (state.built && state.commits.length > 0 && state.visibleCommits.length === 0) {
+      setEmptyContent('Nessuna repo selezionata.', 'Riattiva almeno una repo nel pannello "Repo nella città" per vedere la città.', null);
       return;
     }
     var hasData = Boolean(state.base) || state.live.length > 0;
@@ -529,9 +512,9 @@
   }
 
   function updateCanvasLabel() {
-    var st = Core.stats(state.commits);
+    var st = Core.stats(state.visibleCommits);
     els.canvas.setAttribute('aria-label',
-      'Skyline pixel art dei commit pubblici di ' + USER + ': ' + st.total + ' commit in ' + st.activeRepos +
+      'Città 3D dei commit pubblici di ' + USER + ': ' + st.total + ' commit in ' + st.activeRepos +
       ' repo, ' + st.activeDays + ' giorni attivi. Ogni palazzo è un giorno e una repo; i commit recenti sono anche nell\'elenco "Ultimi commit".');
   }
 
@@ -547,7 +530,6 @@
     els.world = $('city-world');
     els.canvas = $('city');
     els.empty = $('city-empty');
-    els.legend = $('legend');
     els.status = $('status');
     els.statusText = $('status-text');
     els.statCommits = $('stat-commits');
@@ -563,18 +545,10 @@
   }
 
   function bindEvents() {
-    els.viewport.addEventListener('scroll', function () {
-      state.scrollLeft = els.viewport.scrollLeft;
-      state.pinned = els.viewport.scrollLeft + els.viewport.clientWidth >= els.viewport.scrollWidth - 60;
-    }, { passive: true });
-
     var resizeTimer = null;
     window.addEventListener('resize', function () {
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(function () {
-        G.resizeCanvas();
-        if (state.pinned) scrollToEnd();
-      }, 120);
+      resizeTimer = setTimeout(function () { G.resizeCanvas(); }, 120);
     });
 
     document.addEventListener('visibilitychange', function () {
@@ -612,10 +586,12 @@
 
   function init() {
     cacheDom();
+    state.hiddenRepos = loadHidden();
     G.initView();
     state.hour = currentHour();
     bindEvents();
     G.bindCanvas();
+    if (G.initRepoFilter) G.initRepoFilter();
 
     // 1) Mostra subito quello che c'è in cache (se c'è).
     var cachedBase = readCache(CACHE_BASE);
