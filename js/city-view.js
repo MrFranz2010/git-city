@@ -167,8 +167,21 @@
 
   /* ======================= Camera e proiezione 3D ======================= */
 
+  // Punto di mira: più in alto se la città è molto alta (fattore di crescita alto),
+  // così i grattacieli restano in gran parte visibili con la vista normale.
+  function targetY() {
+    if (!state.layout) return 30;
+    var maxH = 0, bl = state.layout.blocks;
+    for (var i = 0; i < bl.length; i++) {
+      for (var j = 0; j < bl[i].buildings.length; j++) {
+        if (bl[i].buildings[j].height > maxH) maxH = bl[i].buildings[j].height;
+      }
+    }
+    return 30 + Math.min(150, Math.max(0, maxH - 210) * 0.4);
+  }
+
   function makeCamera(W, H) {
-    var T = [cam.tx, 30, 0];
+    var T = [cam.tx, targetY(), 0];
     var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     var C = [T[0] + cam.dist * Math.sin(cam.yaw) * cp, T[1] + cam.dist * sp, T[2] + cam.dist * Math.cos(cam.yaw) * cp];
     var fx = T[0] - C[0], fy = T[1] - C[1], fz = T[2] - C[2];
@@ -257,15 +270,19 @@
   }
 
   function drawWindows(c, K, block, b, x0, x1, z0, z1, base, sky, now, fog, fogAmt) {
-    var C = K.C;
+    var C = K.C, bw = x1 - x0, dep = z1 - z0;
     var darkCol = rgb(mixCol(shade(base, sky.lit > 0.3 ? 0.4 : 0.62), fog, fogAmt));
     var litCol = rgb(mixCol(LIT, fog, fogAmt * 0.55));
+    // Al massimo 16 file di finestre (anche con il fattore di crescita alto): restano leggere.
+    var rows = Math.min(b.level, 16);
+    var stepY = (b.height - 14) / rows;
+    var wh = Math.min(6, stepY * 0.45);
     for (var face = 0; face < 4; face++) {
       var vis = face === 0 ? C[2] > z1 : face === 1 ? C[2] < z0 : face === 2 ? C[0] > x1 : C[0] < x0;
       if (!vis) continue;
-      var horiz = face < 2;
-      for (var r = 0; r < b.level; r++) {
-        var y0 = 12 + r * Core.FLOOR_H, y1 = y0 + 6;
+      var horiz = face < 2, len = horiz ? bw : dep;
+      for (var r = 0; r < rows; r++) {
+        var y0 = 12 + r * stepY, y1 = y0 + wh;
         for (var q = 0; q < 3; q++) {
           var seed = b.repo + '|' + block.day + '|' + r + '|' + face + '|' + q;
           var rand = Core.hash01(seed);
@@ -273,11 +290,11 @@
           if (lit && Core.hash01(seed + 'k') < 0.14) lit = Math.floor(now / 1500 + rand * 20) % 3 !== 0;
           var a, bq, p;
           if (horiz) {
-            a = x0 + 4 + q * 9; bq = a + 5;
+            a = x0 + len * (0.13 + q * 0.26); bq = a + len * 0.16;
             p = face === 0 ? z1 + 0.6 : z0 - 0.6;
             fillPoly(c, polyWorld(K, [[a, y0, p], [bq, y0, p], [bq, y1, p], [a, y1, p]]), lit ? litCol : darkCol);
           } else {
-            a = z0 + 4 + q * 8; bq = a + 5;
+            a = z0 + len * (0.13 + q * 0.26); bq = a + len * 0.16;
             p = face === 2 ? x1 + 0.6 : x0 - 0.6;
             fillPoly(c, polyWorld(K, [[p, y0, a], [p, y0, bq], [p, y1, bq], [p, y1, a]]), lit ? litCol : darkCol);
           }
@@ -288,7 +305,8 @@
 
   function drawBuilding3D(c, K, block, b, now, sky) {
     var x0 = MARGIN + b.x, x1 = x0 + b.width, zc = b.z || 0;
-    var z0 = zc - DEPTH / 2, z1 = zc + DEPTH / 2, h = b.height;
+    var dep = b.depth || DEPTH;
+    var z0 = zc - dep / 2, z1 = zc + dep / 2, h = b.height;
     var cxw = (x0 + x1) / 2;
     var cc0 = toCam(K, cxw, h / 2, zc);
     if (cc0[2] < NEAR) return;
@@ -412,7 +430,10 @@
     }
     if (state.autoRotate && !state.dragging) cam.yaw += 0.0035;
 
-    var sky = skyAt(state.hour);
+    // Tema del cielo: automatico (ora locale), giorno fisso o notte fissa.
+    var mode = state.settings && state.settings.theme;
+    var hour = mode === 'day' ? 12 : mode === 'night' ? 0 : state.hour;
+    var sky = skyAt(hour);
     state.sky = sky;
     var W = state.viewW, H = state.viewH, c = ctx;
     c.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
@@ -426,7 +447,7 @@
     c.fillRect(0, 0, W, H);
 
     if (sky.stars > 0.02) drawStars(c, now, sky, W, H);
-    drawSunMoon(c, state.hour, W, H);
+    drawSunMoon(c, hour, W, H);
     drawClouds(c, now, sky, W);
 
     var K = makeCamera(W, H);
