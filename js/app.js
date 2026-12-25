@@ -37,7 +37,7 @@
     live: [], liveAt: 0, liveError: null, apiBlockedUntil: 0,
     commits: [], visibleCommits: [], agg: null, allCounts: {}, layout: null, hits: [], blocksByDay: {},
     colors: {}, sortedRepos: [], fresh: {}, freshBuildings: {}, prevShas: null,
-    hiddenRepos: {}, settings: { growth: 1, size: 1, theme: 'auto' }, selected: null, hover: null,
+    hiddenRepos: {}, settings: { growth: 1, size: 1, theme: 'auto', uiTheme: 'dark', density: 1, quality: 'medium' }, selected: null, hover: null,
     viewW: 0, viewH: 0, dpr: 1, groundY: 0, scrollLeft: 0,
     hour: 0, sky: null, attempted: false, built: false,
     nextLiveAt: 0, nextBaseAt: 0, lastFrame: 0, reducedMotion: false,
@@ -103,7 +103,7 @@
     try { localStorage.setItem(CACHE_SETTINGS, JSON.stringify(state.settings)); } catch (e) { /* ignora */ }
   }
 
-  // patch = { growth, size, theme }: valida, salva e ricostruisce la città.
+  // patch = { growth, size, theme, uiTheme, density, quality }: valida, salva e ricostruisce la città.
   function applySettings(patch) {
     var next = {}, k;
     for (k in state.settings) next[k] = state.settings[k];
