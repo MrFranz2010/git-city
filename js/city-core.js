@@ -33,7 +33,9 @@
   var GROWTH_MAX = 5;
   var SIZE_MIN = 0.6;
   var SIZE_MAX = 1.5;
-  var DEFAULT_SETTINGS = { growth: 1, size: 1, theme: 'auto' };
+  var DENSITY_MIN = 0.5;
+  var DENSITY_MAX = 2;
+  var DEFAULT_SETTINGS = { growth: 1, size: 1, theme: 'auto', uiTheme: 'dark', density: 1, quality: 'medium' };
   // Spazi tra i giorni: piccolo, per giorno vuoto, per lungo vuoto (compressi).
   var GAP_SMALL = 12;
   var GAP_DAY = 24;
@@ -171,10 +173,17 @@
     var s = raw.size === undefined || raw.size === null || raw.size === '' ? NaN : Number(raw.size);
     if (!isFinite(s)) s = DEFAULT_SETTINGS.size;
     var t = raw.theme === 'day' || raw.theme === 'night' ? raw.theme : 'auto';
+    var ui = raw.uiTheme === 'light' ? 'light' : 'dark';
+    var d = raw.density === undefined || raw.density === null || raw.density === '' ? NaN : Number(raw.density);
+    if (!isFinite(d)) d = DEFAULT_SETTINGS.density;
+    var q = (raw.quality === 'low' || raw.quality === 'medium' || raw.quality === 'high') ? raw.quality : DEFAULT_SETTINGS.quality;
     return {
       growth: Math.round(clamp(g, GROWTH_MIN, GROWTH_MAX) * 100) / 100,
       size: Math.round(clamp(s, SIZE_MIN, SIZE_MAX) * 100) / 100,
-      theme: t
+      theme: t,
+      uiTheme: ui,
+      density: Math.round(clamp(d, DENSITY_MIN, DENSITY_MAX) * 100) / 100,
+      quality: q
     };
   }
 
@@ -191,8 +200,11 @@
     var size = Number(opts.size);
     if (!isFinite(size) || size <= 0) size = 1;
     size = clamp(size, SIZE_MIN, SIZE_MAX);
+    var density = Number(opts.density);
+    if (!isFinite(density) || density <= 0) density = 1;
+    density = clamp(density, DENSITY_MIN, DENSITY_MAX);
     var bw = Math.max(14, Math.round(BUILDING_W * size));      // 32 con size 1
-    var slot = bw + Math.round((SLOT_W - BUILDING_W) * size);  // 38 con size 1
+    var slot = Math.max(bw + 2, bw + Math.round((SLOT_W - BUILDING_W) * size / density));  // 38 con size 1
     var pad = Math.max(4, Math.round(BLOCK_PAD * size));       // 8 con size 1
     var depth = Math.round(DEPTH * size * 10) / 10;            // 30 con size 1
     var lane = depth + 4;                                      // 34 con size 1
@@ -333,6 +345,8 @@
     GROWTH_MAX: GROWTH_MAX,
     SIZE_MIN: SIZE_MIN,
     SIZE_MAX: SIZE_MAX,
+    DENSITY_MIN: DENSITY_MIN,
+    DENSITY_MAX: DENSITY_MAX,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     GAP_SMALL: GAP_SMALL,
     GAP_DAY: GAP_DAY,

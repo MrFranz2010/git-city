@@ -110,7 +110,10 @@
     for (k in (patch || {})) next[k] = patch[k];
     state.settings = Core.normalizeSettings(next);
     saveSettings();
+    // Tema chiaro/scuro dell'interfaccia.
+    if (document.body) document.body.classList.toggle('light', state.settings.uiTheme === 'light');
     rebuild({});
+    if (G.resizeCanvas) G.resizeCanvas();
   }
 
   /* ======================= Stato e dati ======================= */
@@ -123,7 +126,7 @@
     state.commits = commits;
     state.visibleCommits = commits.filter(function (c) { return !state.hiddenRepos[c.repo]; });
     state.agg = Core.aggregate(state.visibleCommits);
-    state.layout = Core.computeLayout(state.agg, { growth: state.settings.growth, size: state.settings.size });
+    state.layout = Core.computeLayout(state.agg, { growth: state.settings.growth, size: state.settings.size, density: state.settings.density });
 
     // Colori e conteggi di tutte le repo (anche quelle nascoste): restano stabili.
     var allAgg = Core.aggregate(commits);
@@ -611,6 +614,7 @@
     cacheDom();
     state.hiddenRepos = loadHidden();
     state.settings = loadSettings();
+    if (document.body) document.body.classList.toggle('light', state.settings.uiTheme === 'light');
     G.initView();
     state.hour = currentHour();
     bindEvents();
