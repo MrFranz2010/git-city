@@ -24,6 +24,40 @@ body {
     radial-gradient(1100px 560px at 82% -12%, #1b2648 0%, rgba(27, 38, 72, 0) 62%),
     linear-gradient(180deg, #0f1528 0%, var(--bg) 42%, #0a0e1a 100%);
   background-attachment: fixed;
+}
+
+body.light {
+  --bg: #f2f5fb;
+  --panel: #ffffff;
+  --panel2: #eef2f9;
+  --line: #cfd6e6;
+  --text: #1a2233;
+  --muted: #5a6685;
+  --gold: #a87400;
+  --green: #2aa86e;
+  --amber: #c97a10;
+  --red: #c93a3a;
+  background:
+    radial-gradient(1100px 560px at 82% -12%, #dce6fb 0%, rgba(220, 230, 251, 0) 62%),
+    linear-gradient(180deg, #eef2fb 0%, var(--bg) 42%, #e4e9f5 100%);
+  color: var(--text);
+}
+body.light .brand-mark { background: #e8ecf7; }
+body.light h1 { color: #1a2233; text-shadow: 2px 2px 0 #cfd6e6; }
+body.light .tagline { color: var(--muted); }
+body.light .hint, body.light .muted { color: var(--muted); }
+body.light h2 { color: #2a3557; }
+body.light .status { background: var(--panel); color: var(--muted); }
+body.light .ctl { background: var(--panel); color: #2a3557; }
+body.light .empty-title { color: #1a2233; }
+body.light .city-viewport { background: #dfe5f3; }
+body.light .commit-msg { color: #1a2233; }
+body.light .detail-repo { color: #1a2233; }
+body.light .stat-value { color: #1a2233; }
+body.light .stat-value.repo { color: var(--gold); }
+body.light footer a { color: #3a4a7a; }
+
+body {
   color: var(--text);
   font-family: var(--sans);
   line-height: 1.45;
@@ -573,6 +607,7 @@ footer a { color: #b9c8ee; }
   border-radius: 8px;
   background: var(--panel2);
   color: #ffffff;
+  color: #ffffff;
   font-family: var(--mono);
   font-size: 12.5px;
 }
@@ -602,7 +637,7 @@ footer a { color: #b9c8ee; }
 @media (max-width: 980px) {
   main { grid-template-columns: minmax(0, 1fr); padding: 8px 14px 20px; }
   .topbar { padding: 16px 14px 8px; }
-  footer { padding: 4px 14px 24px; }
+  .footer { padding: 4px 14px 24px; }
   .commit-list { max-height: 360px; }
 }
 

@@ -168,6 +168,37 @@
         <p class="muted setting-hint">Automatico segue l'ora locale del dispositivo; Giorno e Notte tengono il cielo fisso.</p>
       </div>
 
+      <div class="setting">
+        <div class="setting-top">
+          <label class="setting-label" for="set-density">Densità dei palazzi</label>
+          <span class="setting-val" id="set-density-val">1,00×</span>
+        </div>
+        <div class="setting-row">
+          <input type="range" id="set-density" min="0.5" max="2" step="0.05" value="1" aria-label="Densità dei palazzi (cursore)">
+          <input type="number" id="set-density-num" min="0.5" max="2" step="0.05" value="1" inputmode="decimal" aria-label="Densità dei palazzi (numero)">
+        </div>
+        <p class="muted setting-hint">Più alta = palazzi più ravvicinati, città più compatta lungo la strada.</p>
+      </div>
+
+      <div class="setting">
+        <span class="setting-label" id="set-ui-theme-label">Tema dell'interfaccia</span>
+        <div class="seg" role="group" aria-labelledby="set-ui-theme-label">
+          <button type="button" class="ctl seg-btn on" id="ui-dark" data-ui="dark" aria-pressed="true">Scuro</button>
+          <button type="button" class="ctl seg-btn" id="ui-light" data-ui="light" aria-pressed="false">Chiaro</button>
+        </div>
+        <p class="muted setting-hint">Cambia l'aspetto della pagina (pannelli e testi). Il cielo ha il suo tema a parte.</p>
+      </div>
+
+      <div class="setting">
+        <span class="setting-label" id="set-quality-label">Qualità del 3D</span>
+        <div class="seg" role="group" aria-labelledby="set-quality-label">
+          <button type="button" class="ctl seg-btn" id="q-low" data-quality="low" aria-pressed="false">Bassa</button>
+          <button type="button" class="ctl seg-btn on" id="q-medium" data-quality="medium" aria-pressed="true">Media</button>
+          <button type="button" class="ctl seg-btn" id="q-high" data-quality="high" aria-pressed="false">Alta</button>
+        </div>
+        <p class="muted setting-hint">Bassa è più leggera (meno finestre e dettagli), alta è più nitida.</p>
+      </div>
+
       <div class="settings-foot">
         <button type="button" class="ctl wide" id="settings-reset">Valori normali</button>
         <span class="muted">Le impostazioni restano salvate su questo dispositivo.</span>
