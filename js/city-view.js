@@ -273,8 +273,9 @@
     var C = K.C, bw = x1 - x0, dep = z1 - z0;
     var darkCol = rgb(mixCol(shade(base, sky.lit > 0.3 ? 0.4 : 0.62), fog, fogAmt));
     var litCol = rgb(mixCol(LIT, fog, fogAmt * 0.55));
-    // Al massimo 16 file di finestre (anche con il fattore di crescita alto): restano leggere.
-    var rows = Math.min(b.level, 16);
+    // File di finestre in base alla qualità 3D scelta.
+    var qRows = (state.settings && state.settings.quality) === 'low' ? 8 : (state.settings && state.settings.quality) === 'high' ? 16 : 12;
+    var rows = Math.min(b.level, qRows);
     var stepY = (b.height - 14) / rows;
     var wh = Math.min(6, stepY * 0.45);
     for (var face = 0; face < 4; face++) {
@@ -366,7 +367,8 @@
     var list = [];
     var span = cam.dist * 2.2 + 240, tx = cam.tx;
     var seg = 58, i0 = Math.max(0, Math.floor((tx - span) / seg)), i1 = Math.ceil((tx + span) / seg);
-    for (var i = i0; i <= i1; i++) {
+    var drawFar = !state.settings || state.settings.quality !== 'low';
+    if (drawFar) for (var i = i0; i <= i1; i++) {
       var fh = 26 + Math.floor(Core.hash01('f1' + i) * 64);
       var fc = toCam(K, i * seg + 23, fh / 2, -290);
       if (fc[2] < NEAR) continue;
@@ -458,7 +460,8 @@
 
   function frame(now) {
     requestAnimationFrame(frame);
-    var step = state.reducedMotion ? 900 : 33;
+    var qStep = (state.settings && state.settings.quality) === 'low' ? 60 : (state.settings && state.settings.quality) === 'high' ? 16 : 33;
+    var step = state.reducedMotion ? 900 : qStep;
     if (now - state.lastFrame < step) return;
     state.lastFrame = now;
     draw(now);
@@ -473,7 +476,8 @@
     if (!els.viewport || !els.canvas) return;
     var cssW = Math.max(240, els.viewport.clientWidth || window.innerWidth);
     var cssH = window.innerWidth < 720 ? 420 : 560;
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var qCap = (state.settings && state.settings.quality) === 'low' ? 1 : (state.settings && state.settings.quality) === 'high' ? 2 : 1.5;
+    var dpr = Math.min(window.devicePixelRatio || 1, qCap);
     state.viewW = cssW;
     state.viewH = cssH;
     state.dpr = dpr;

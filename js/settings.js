@@ -19,10 +19,25 @@
     var s = state.settings;
     setControl('set-growth', 'set-growth-num', 'set-growth-val', s.growth);
     setControl('set-size', 'set-size-num', 'set-size-val', s.size);
+    setControl('set-density', 'set-density-num', 'set-density-val', s.density);
     ['auto', 'day', 'night'].forEach(function (t) {
       var b = $('theme-' + t);
       if (!b) return;
       var on = s.theme === t;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    ['dark', 'light'].forEach(function (t) {
+      var b = $('ui-' + t);
+      if (!b) return;
+      var on = s.uiTheme === t;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    ['low', 'medium', 'high'].forEach(function (q) {
+      var b = $('q-' + q);
+      if (!b) return;
+      var on = s.quality === q;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
@@ -93,6 +108,7 @@
 
     bindRange('set-growth', 'set-growth-num', 'growth');
     bindRange('set-size', 'set-size-num', 'size');
+    bindRange('set-density', 'set-density-num', 'density');
 
     ['auto', 'day', 'night'].forEach(function (t) {
       var b = $('theme-' + t);
@@ -102,12 +118,29 @@
       });
     });
 
+    ['dark', 'light'].forEach(function (t) {
+      var b = $('ui-' + t);
+      if (b) b.addEventListener('click', function () {
+        apply({ uiTheme: t });
+        G.showToast(t === 'dark' ? 'Interfaccia scura.' : 'Interfaccia chiara.');
+      });
+    });
+
+    ['low', 'medium', 'high'].forEach(function (q) {
+      var b = $('q-' + q);
+      if (b) b.addEventListener('click', function () {
+        apply({ quality: q });
+        G.showToast('Qualità 3D: ' + q + '.');
+      });
+    });
+
     var reset = $('settings-reset');
     if (reset) reset.addEventListener('click', function () {
       apply(Core.DEFAULT_SETTINGS);
-      var n1 = $('set-growth-num'), n2 = $('set-size-num');
+      var n1 = $('set-growth-num'), n2 = $('set-size-num'), n3 = $('set-density-num');
       if (n1) n1.value = String(state.settings.growth);
       if (n2) n2.value = String(state.settings.size);
+      if (n3) n3.value = String(state.settings.density);
       G.showToast('Valori normali ripristinati.');
     });
 
