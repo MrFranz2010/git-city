@@ -77,7 +77,8 @@ ok(Core.heightForLevel(Core.levelFor(4)) > Core.heightForLevel(Core.levelFor(1))
 // Impostazioni: fattore di crescita, dimensione palazzi, validazione.
 ok(Core.levelFor(4, 1) === Core.levelFor(4), 'fattore 1 = valori normali');
 ok(Core.GROWTH_MIN === 0.25 && Core.GROWTH_MAX === 5 && Core.SIZE_MIN === 0.6 && Core.SIZE_MAX === 1.5, 'intervalli delle impostazioni (0.25–5 e 0.6–1.5)');
-ok(Core.DEFAULT_SETTINGS.growth === 1 && Core.DEFAULT_SETTINGS.size === 1 && Core.DEFAULT_SETTINGS.theme === 'auto', 'valori normali: fattore 1, dimensione 1, tema automatico');
+ok(Core.DEFAULT_SETTINGS.growth === 1 && Core.DEFAULT_SETTINGS.size === 1 && Core.DEFAULT_SETTINGS.theme === 'auto' && Core.DEFAULT_SETTINGS.uiTheme === 'dark' && Core.DEFAULT_SETTINGS.density === 1 && Core.DEFAULT_SETTINGS.quality === 'medium', 'valori normali: fattore 1, dimensione 1, densità 1, tema automatico/scuro, qualità media');
+ok(Core.DENSITY_MIN === 0.5 && Core.DENSITY_MAX === 2, 'intervallo densità 0.5–2');
 ok(Core.levelFor(10, 0.25) < Core.levelFor(10, 1) && Core.levelFor(10, 5) > Core.levelFor(10, 1), 'il fattore di crescita cambia i piani');
 ok(Core.heightForLevel(Core.levelFor(10, 5)) > Core.heightForLevel(Core.levelFor(10, 1)) * 2, 'fattore 5 = palazzi molto più alti (3D e numeri)');
 ok(Core.levelFor(10, 0.25) >= 1 && Core.levelFor(100000, 5) <= Core.MAX_LEVELS * Core.GROWTH_MAX, 'piani sempre tra 1 e il massimo (60)');
@@ -86,6 +87,8 @@ const nsDefault = Core.normalizeSettings({});
 ok(nsDefault.growth === 1 && nsDefault.size === 1 && nsDefault.theme === 'auto', 'impostazioni mancanti o vuote = valori normali');
 ok(Core.normalizeSettings(null).growth === 1, 'impostazioni nulle = valori normali');
 ok(Core.normalizeSettings({ growth: 99, size: 99, theme: 'xyz' }).growth === 5 && Core.normalizeSettings({ size: 99 }).size === 1.5 && Core.normalizeSettings({ theme: 'xyz' }).theme === 'auto', 'valori fuori scala limitati al massimo');
+ok(Core.normalizeSettings({ uiTheme: 'light', density: 99, quality: 'high' }).uiTheme === 'light' && Core.normalizeSettings({ density: 99 }).density === 2 && Core.normalizeSettings({ quality: 'high' }).quality === 'high', 'nuove impostazioni valide accettate');
+ok(Core.normalizeSettings({ uiTheme: 'foo', density: 0.01, quality: 'foo' }).uiTheme === 'dark' && Core.normalizeSettings({ density: 0.01 }).density === 0.5 && Core.normalizeSettings({ quality: 'foo' }).quality === 'medium', 'nuove impostazioni non valide tornano ai valori normali');
 ok(Core.normalizeSettings({ growth: 0.01, size: 0.01 }).growth === 0.25 && Core.normalizeSettings({ size: 0.01 }).size === 0.6, 'valori fuori scala limitati al minimo');
 const ns = Core.normalizeSettings({ growth: '2.5', size: 1.25, theme: 'night' });
 ok(ns.growth === 2.5 && ns.size === 1.25 && ns.theme === 'night', 'impostazioni valide accettate (anche da testo)');
@@ -147,6 +150,8 @@ ok(tallLayout.blocks[0].buildings[0].level > layout.blocks[0].buildings[0].level
 const bigLayout = Core.computeLayout(agg, { growth: 1, size: 1.4 });
 ok(bigLayout.blocks[0].buildings[0].width > layout.blocks[0].buildings[0].width && bigLayout.blocks[0].buildings[0].depth > layout.blocks[0].buildings[0].depth, 'dimensione palazzi: palazzi più larghi e profondi');
 ok(bigLayout.totalWidth > layout.totalWidth, 'dimensione palazzi: città più distesa');
+const denseLayout = Core.computeLayout(agg, { growth: 1, size: 1, density: 2 });
+ok(denseLayout.totalWidth < layout.totalWidth, 'densità alta: città più compatta');
 ok(bigLayout.blocks[0].buildings[0].height === layout.blocks[0].buildings[0].height, 'dimensione palazzi non cambia l\'altezza');
 
 // Streak.
@@ -195,9 +200,12 @@ ok(html.includes('id="btn-settings"') && html.includes('id="settings-panel"') &&
 ok(html.includes('id="set-growth"') && html.includes('id="set-growth-num"') && html.includes('min="0.25"') && html.includes('max="5"'), 'controlli del fattore di crescita (0.25–5) presenti');
 ok(html.includes('id="set-size"') && html.includes('id="set-size-num"') && html.includes('id="set-size" min="0.6" max="1.5"'), 'controllo della dimensione dei palazzi presente');
 ok(html.includes('id="theme-auto"') && html.includes('id="theme-day"') && html.includes('id="theme-night"'), 'scelta del tema automatico/giorno/notte presente');
+ok(html.includes('id="set-density"') && html.includes('id="set-density-num"') && html.includes('id="set-density" min="0.5" max="2"'), 'controllo della densità dei palazzi presente');
+ok(html.includes('id="ui-dark"') && html.includes('id="ui-light"'), 'scelta del tema chiaro/scuro dell\'interfaccia presente');
+ok(html.includes('id="q-low"') && html.includes('id="q-medium"') && html.includes('id="q-high"'), 'scelta della qualità del 3D presente');
 ok(html.includes('id="settings-reset"') && /id="settings-reset"[^>]*>Valori normali</.test(html), 'pulsante Valori normali presente');
 ok(appJs.includes("'gitcity:v1:settings'") && appJs.includes('applySettings') && appJs.includes('normalizeSettings'), 'app.js salva e valida le impostazioni in localStorage');
-ok(settingsJs.includes('set-growth') && settingsJs.includes('set-size') && settingsJs.includes('applySettings') && settingsJs.includes("'night'"), 'settings.js collega i controlli alle impostazioni');
+ok(settingsJs.includes('set-growth') && settingsJs.includes('set-size') && settingsJs.includes('set-density') && settingsJs.includes('applySettings') && settingsJs.includes("'night'") && settingsJs.includes("'light'") && settingsJs.includes("'high'"), 'settings.js collega i controlli alle impostazioni (crescita, dimensione, densità, tema, qualità)');
 ok(viewJs.includes("'day'") && viewJs.includes("'night'") && viewJs.includes('settings.theme'), 'city-view.js applica il tema giorno/notte fisso');
 ok(css.includes('.settings-backdrop') && css.includes('.settings-panel') && css.includes('.setting-row'), 'stili del pannello Impostazioni presenti');
 ok(html.includes('id="city-range"') && html.includes('id="btn-rotate"') && !html.includes('id="legend"'), 'controlli 3D presenti e vecchia legenda rimossa');
