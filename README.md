@@ -15,7 +15,10 @@ Trasforma l'attività GitHub di Franz in una città che cresce nel tempo: ogni g
 - **Impostazioni** (pulsante in alto a destra): un pannello apribile con:
   - **Fattore di crescita**: cursore o campo numerico da 0.25 a 5 (valore normale 1). Cambia subito l'altezza dei palazzi in 3D e i piani mostrati nei dettagli; il pannello mostra anche un esempio (1, 10, 100 commit = quanti piani).
   - **Dimensione dei palazzi**: da 0.6 a 1.5 (valore normale 1). Palazzi più larghi e profondi e città più distesa.
+  - **Densità dei palazzi**: da 0.5 a 2 (valore normale 1). Più alta = palazzi più ravvicinati, città più compatta.
   - **Tema del cielo**: Automatico (ora locale), Giorno o Notte fissi.
+  - **Tema dell'interfaccia**: Scuro o Chiaro (pannelli e testi).
+  - **Qualità del 3D**: Bassa, Media o Alta (finestre e dettagli del disegno, fluidità).
   - **Valori normali**: riporta tutto ai valori di partenza.
   Le impostazioni sono salvate in `localStorage` (`gitcity:v1:settings`) e restano al ricaricamento; i valori mancanti o fuori scala tornano o vengono limitati ai valori validi.
 - **Cielo giorno/notte** in base all'ora locale del visitatore (alba, giorno, tramonto, notte), con sole, luna, stelle, nuvole e finestre che si accendono. Animazione leggera e rispetto per `prefers-reduced-motion`.
@@ -73,7 +76,7 @@ js/app.js                   caricamento dati, polling eventi, cache, pannelli, f
 js/city-view.js             disegno 3D: camera, proiezione, palazzi estrusi, finestre, cielo giorno/notte
 js/city-controls.js         controlli: trascina/ruota, zoom, clic sui palazzi, timeline dei giorni
 js/repo-filter.js           pannello "Repo nella città" e salvataggio della scelta in localStorage
-js/settings.js              pannello "Impostazioni": fattore di crescita, dimensione palazzi, tema
+js/settings.js              pannello "Impostazioni": fattore di crescita, dimensione e densità dei palazzi, tema del cielo e dell'interfaccia, qualità del 3D
 data.json                   dati generati: repo e commit pubblici
 favicon.svg                 icona
 scripts/build-data.mjs      rigenera data.json dall'API pubblica di GitHub
