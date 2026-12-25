@@ -607,7 +607,6 @@ footer a { color: #b9c8ee; }
   border-radius: 8px;
   background: var(--panel2);
   color: #ffffff;
-  color: #ffffff;
   font-family: var(--mono);
   font-size: 12.5px;
 }
@@ -637,7 +636,7 @@ footer a { color: #b9c8ee; }
 @media (max-width: 980px) {
   main { grid-template-columns: minmax(0, 1fr); padding: 8px 14px 20px; }
   .topbar { padding: 16px 14px 8px; }
-  .footer { padding: 4px 14px 24px; }
+  footer { padding: 4px 14px 24px; }
   .commit-list { max-height: 360px; }
 }
 
